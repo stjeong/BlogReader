@@ -190,13 +190,14 @@ public sealed class MainForm : Form
         feedMenu.Items.Add("삭제...", null, (_, _) => DeleteSelected());
         var propertiesSeparator = new ToolStripSeparator();
         feedMenu.Items.Add(propertiesSeparator);
+        var addRuleItem = feedMenu.Items.Add("규칙 추가...", null, (_, _) => AddRuleForSelectedFeed());
         var propertiesItem = feedMenu.Items.Add("속성...", null, (_, _) => ShowFeedProperties());
         feedMenu.Opening += (_, _) =>
         {
             // Blog (feed) items get "속성" instead of the folder-level "구독 추가" / "새 폴더".
             bool isFeed = _feedTree.SelectedNode?.Tag is Feed;
             addSeparator.Visible = subscribeItem.Visible = newFolderItem.Visible = !isFeed;
-            propertiesSeparator.Visible = propertiesItem.Visible = isFeed;
+            propertiesSeparator.Visible = addRuleItem.Visible = propertiesItem.Visible = isFeed;
         };
         _feedTree.ContextMenuStrip = feedMenu;
 
@@ -516,6 +517,16 @@ public sealed class MainForm : Form
                 RebuildFeedTree();
                 break;
         }
+    }
+
+    /// <summary>Feed context menu "규칙 추가": the same rule window as in the settings, with
+    /// the blog fixed. A blog has one rule, so an existing one is shown and replaced.</summary>
+    private void AddRuleForSelectedFeed()
+    {
+        if (_feedTree.SelectedNode?.Tag is not Feed feed) return;
+        if (RuleDialog.Show(this, new[] { feed }, _db.GetRuleFolder(feed.Id) ?? "") is not { } rule) return;
+        _db.SetRule(feed.Id, rule.Folder);
+        _status.Text = $"규칙 추가됨 — '{feed.Title}'의 새 글을 {rule.Folder}에 저장합니다.";
     }
 
     private void ShowFeedProperties()

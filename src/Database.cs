@@ -231,6 +231,9 @@ public sealed class Database : IDisposable
         }
     }
 
+    public void SetRule(long feedId, string folder) =>
+        Exec("INSERT OR REPLACE INTO rules(feed_id, folder) VALUES($f, $d)", ("$f", feedId), ("$d", folder));
+
     public void ReplaceRules(IEnumerable<(long FeedId, string Folder)> rules)
     {
         lock (_lock)
