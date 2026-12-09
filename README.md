@@ -81,6 +81,8 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 
 환경 변수 `BLOGREADER_DATA`에 폴더 경로를 지정하면 그 폴더를 대신 사용합니다.
 
+**도움말 > BlogReader 정보** 창의 데이터 폴더 링크를 누르면 그 폴더가 열립니다. 시작 메뉴에 TinyExplorer가 등록돼 있으면 `texp [경로]`로, 없으면 Windows 탐색기로 엽니다.
+
 ## 빌드와 실행
 
 필요한 것: .NET 11 SDK, WebView2 런타임(Windows 11에는 기본 설치).

@@ -496,17 +496,35 @@ public static class AboutDialog
                    "• 실행할 때와 이후 6시간마다 등록된 블로그의 새 글을 가져옵니다.\n" +
                    "• 폴더로 구독을 정리하고 OPML로 가져오거나 내보낼 수 있습니다.",
         };
+        var folderCaption = new Label { Text = "데이터 폴더:", AutoSize = true, UseMnemonic = false, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 0, 0) };
+        var folderLink = new LinkLabel
+        {
+            Text = Program.DataDir,
+            AutoSize = true,
+            MaximumSize = new Size(350, 0),
+            UseMnemonic = false,
+            Margin = new Padding(0, 0, 3, 0),
+        };
+        folderLink.LinkClicked += (_, _) =>
+        {
+            if (FolderOpener.Open(Program.DataDir) is { } error)
+                MessageBox.Show(form, "데이터 폴더를 열지 못했습니다.\n\n" + error, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        };
+        var folderRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+        folderRow.Controls.Add(folderCaption);
+        folderRow.Controls.Add(folderLink);
         var details = new Label
         {
             AutoSize = true,
             MaximumSize = new Size(440, 0),
             UseMnemonic = false,
             ForeColor = SystemColors.GrayText,
-            Text = $"데이터 폴더: {Program.DataDir}\n런타임: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}",
+            Text = $"런타임: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}",
         };
         var text = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
         text.Controls.Add(title);
         text.Controls.Add(body);
+        text.Controls.Add(folderRow);
         text.Controls.Add(details);
 
         var close = new Button { Text = "닫기", DialogResult = DialogResult.Cancel, AutoSize = true };
@@ -526,5 +544,63 @@ public static class AboutDialog
         form.PerformLayout();
 
         form.ShowDialog(owner);
+    }
+}
+
+/// <summary>Opens a folder with TinyExplorer ("texp [path]") when it is on the Start menu, otherwise with Explorer.</summary>
+public static class FolderOpener
+{
+    /// <summary>Returns null on success, otherwise the error message.</summary>
+    public static string? Open(string folder)
+    {
+        string path = Path.TrimEndingDirectorySeparator(folder);
+        if (IsTinyExplorerInstalled())
+        {
+            try
+            {
+                // texp may be a batch file on PATH, so it is started through cmd.
+                var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c texp \"{path}\"")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                using var process = System.Diagnostics.Process.Start(info);
+                // cmd reports 9009 (or 1) when the texp command itself cannot be found.
+                if (process != null && (!process.WaitForExit(1500) || process.ExitCode == 0)) return null;
+            }
+            catch
+            {
+                // Fall back to Explorer below.
+            }
+        }
+
+        try
+        {
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    private static bool IsTinyExplorerInstalled()
+    {
+        foreach (var special in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms })
+        {
+            try
+            {
+                string dir = Environment.GetFolderPath(special);
+                if (dir.Length == 0 || !Directory.Exists(dir)) continue;
+                var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive };
+                if (Directory.EnumerateFiles(dir, "TinyExplorer*.lnk", options).Any()) return true;
+            }
+            catch
+            {
+                // An unreadable Start menu folder counts as "not installed".
+            }
+        }
+        return false;
     }
 }
