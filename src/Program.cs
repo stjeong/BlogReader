@@ -26,6 +26,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); // euc-kr 등 레거시 인코딩 피드용
         Directory.CreateDirectory(DataDir);
+        Updater.CleanupLeftovers();
 
         using var db = new Database(Path.Combine(DataDir, "blogreader.db"));
         Application.Run(new MainForm(db));

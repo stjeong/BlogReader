@@ -57,6 +57,21 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 - 가져오기: 폴더 구조를 그대로 만들고, 이미 구독 중인 주소는 건너뜁니다. 가져온 직후 새로 추가된 피드만 업데이트합니다.
 - 내보내기: 현재 폴더 구조와 구독 목록을 OPML 2.0으로 저장합니다.
 
+### 설정
+
+**설정 > 설정...** 창에는 두 개의 탭이 있습니다.
+
+- **일반**: `Run at startup`을 체크하면 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`에 등록해 Windows 로그인 시 자동으로 실행합니다. 체크 상태는 레지스트리의 현재 등록 여부를 그대로 보여 줍니다.
+- **규칙**: 블로그별로 저장 폴더를 지정합니다. 그 블로그에 새 글이 올 때마다 글을 `블로그이름_날짜_시간.html`(예: `MyBlog_20261209_153000.html`, 글의 게시 시각 기준) 파일로 저장합니다. 규칙을 만든 뒤에 새로 받은 글부터 적용됩니다.
+
+### 최신 버전 업데이트
+
+**도움말 > 최신 버전 업데이트**는 이 프로젝트의 GitHub 최신 릴리스를 확인합니다. 더 새 버전이 있으면 `win-x64.zip`을 내려받아 프로그램 파일을 교체하고 다시 시작합니다. 구독과 저장된 글은 프로그램 폴더 밖에 있으므로 그대로 유지됩니다.
+
+- 실행 직후 한 번, 그리고 실행 중에는 하루에 한 번 백그라운드에서 최신 릴리스를 확인합니다. 새 버전이 있으면 제목 표시줄에 알려 주기만 하고, 설치는 메뉴에서 직접 실행해야 합니다.
+- MSIX로 설치했거나 프로그램 폴더에 쓸 수 없는 경우에는 자동 설치 대신 릴리스 페이지를 엽니다.
+- 교체된 이전 파일은 프로그램 폴더의 `.update-old`에 잠시 남았다가 다음 실행 때 지워집니다.
+
 ## 데이터 위치
 
 | 항목 | 경로 |
@@ -76,6 +91,21 @@ dotnet build -c Release
 .\bin\Release\net11.0-windows\BlogReader.exe
 ```
 
+## 릴리스 패키지 (GitHub Actions)
+
+`.github/workflows/release.yml`이 배포용 zip과 msix를 만듭니다.
+
+- `v<버전>` 태그(예: `v1.0.11`)를 푸시하면 빌드한 뒤 GitHub Release를 만들고 두 파일을 올립니다. 태그는 csproj의 `<Version>`과 같아야 합니다.
+- Actions 탭에서 **Release** 워크플로를 수동 실행하면 빌드만 하고 결과를 실행 아티팩트로 남깁니다.
+- 두 파일 모두 self-contained win-x64 빌드라서 대상 PC에 .NET 런타임이 없어도 됩니다.
+- msix는 저장소 시크릿 `MSIX_CERT_PFX_BASE64`(코드 서명 인증서 .pfx의 base64)와 `MSIX_CERT_PASSWORD`가 있을 때만 서명됩니다. 없으면 서명되지 않은 msix가 만들어지며, 그대로는 설치할 수 없습니다.
+
+같은 작업을 로컬에서 하려면 Windows SDK가 설치된 상태에서 다음을 실행합니다. 결과는 `artifacts` 폴더에 생깁니다.
+
+```powershell
+pwsh packaging/build-package.ps1
+```
+
 ## 소스 구성
 
 | 파일 | 역할 |
@@ -88,5 +118,10 @@ dotnet build -c Release
 | `src/FeedParser.cs` | RSS / Atom 파서 |
 | `src/Opml.cs` | OPML 가져오기 / 내보내기 |
 | `src/DomainInfo.cs` | DNS / WHOIS 조회 |
+| `src/SettingsDialog.cs` | 설정 창(일반 / 규칙), 시작 프로그램 등록 |
+| `src/ArticleExporter.cs` | 규칙에 따라 글을 html 파일로 저장 |
+| `src/Updater.cs` | GitHub 릴리스 확인, 다운로드, 프로그램 파일 교체 |
 | `src/Models.cs` | 데이터 모델 |
 | `src/app.ico` | 응용 프로그램 아이콘 |
+| `packaging/` | MSIX 매니페스트와 로고, 패키지 빌드 스크립트 |
+| `.github/workflows/release.yml` | 릴리스 패키지 빌드 워크플로 |

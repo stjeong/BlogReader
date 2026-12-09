@@ -41,6 +41,12 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _autoUpdateTimer = new() { Interval = 60_000 };
     private DateTime _nextAutoUpdateUtc = DateTime.UtcNow + AutoUpdateInterval;
 
+    // Window title without the "new version" note; also the caption of message boxes.
+    private readonly string _appTitle = $"BlogReader {Updater.CurrentVersion}"; // csproj <Version>
+    // Background check for a newer GitHub release: once after startup, then daily (same polling timer).
+    private static readonly TimeSpan VersionCheckInterval = TimeSpan.FromDays(1);
+    private DateTime _nextVersionCheckUtc;
+
     private readonly Dictionary<long, TreeNode> _feedNodes = new();
     private TreeNode _unreadViewNode = null!;
     private List<Folder> _folders = new();
@@ -64,7 +70,7 @@ public sealed class MainForm : Form
     public MainForm(Database db)
     {
         _db = db;
-        Text = $"BlogReader {typeof(Program).Assembly.GetName().Version?.ToString(3)}"; // csproj <Version>
+        Text = _appTitle;
         Icon = Program.AppIcon;
         StartPosition = FormStartPosition.CenterScreen;
         SuspendLayout();
@@ -94,7 +100,15 @@ public sealed class MainForm : Form
         feed.DropDownItems.Add("삭제(&L)...", null, (_, _) => DeleteSelected());
         menu.Items.Add(file);
         menu.Items.Add(feed);
+        var settings = new ToolStripMenuItem("설정(&S)");
+        settings.DropDownItems.Add("설정(&O)...", null, (_, _) =>
+        {
+            if (SettingsDialog.Show(this, _db, _feeds)) _status.Text = "설정을 저장했습니다.";
+        });
+        menu.Items.Add(settings);
         var help = new ToolStripMenuItem("도움말(&H)");
+        help.DropDownItems.Add("최신 버전 업데이트(&U)...", null, async (_, _) => await CheckForUpdateAsync());
+        help.DropDownItems.Add(new ToolStripSeparator());
         help.DropDownItems.Add("BlogReader 정보(&A)...", null, (_, _) => AboutDialog.Show(this));
         menu.Items.Add(help);
 
@@ -272,9 +286,11 @@ public sealed class MainForm : Form
         _ = InitWebAsync();
         _autoUpdateTimer.Tick += async (_, _) =>
         {
+            if (DateTime.UtcNow >= _nextVersionCheckUtc) _ = CheckLatestVersionQuietlyAsync();
             if (DateTime.UtcNow >= _nextAutoUpdateUtc) await UpdateFeedsAsync(_feeds);
         };
         _autoUpdateTimer.Start();
+        _ = CheckLatestVersionQuietlyAsync();
         await UpdateFeedsAsync(_feeds); // 실행 시 등록된 블로그를 돌면서 새 글 수집
     }
 
@@ -518,12 +534,12 @@ public sealed class MainForm : Form
 
         if (!Uri.TryCreate(xmlUrl, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
-            MessageBox.Show(this, "피드 주소는 http/https 주소여야 합니다.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "피드 주소는 http/https 주소여야 합니다.", _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (_feeds.Any(f => f.Id != feed.Id && string.Equals(f.XmlUrl, xmlUrl, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show(this, "같은 주소의 피드를 이미 구독 중입니다.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "같은 주소의 피드를 이미 구독 중입니다.", _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         _db.UpdateFeed(feed.Id, title, xmlUrl, urlChanged: xmlUrl != feed.XmlUrl);
@@ -582,7 +598,7 @@ public sealed class MainForm : Form
     }
 
     private bool Confirm(string message) =>
-        MessageBox.Show(this, message, Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+        MessageBox.Show(this, message, _appTitle, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
 
     // ================= article list =================
 
@@ -852,6 +868,8 @@ public sealed class MainForm : Form
         if (ReferenceEquals(feeds, _feeds)) _nextAutoUpdateUtc = DateTime.UtcNow + AutoUpdateInterval;
         if (_updating || feeds.Count == 0) return;
         _updating = true;
+        _ruleSavedCount = 0;
+        _ruleError = null;
         _updateButton.Enabled = false;
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
@@ -910,7 +928,9 @@ public sealed class MainForm : Form
 
         if (IsDisposed) return;
         _updateButton.Enabled = true;
-        _status.Text = $"업데이트 완료 ({DateTime.Now:HH:mm}) — 새 글 {totalNew}개" + (errors > 0 ? $", 오류 {errors}개" : "");
+        _status.Text = $"업데이트 완료 ({DateTime.Now:HH:mm}) — 새 글 {totalNew}개" + (errors > 0 ? $", 오류 {errors}개" : "")
+            + (_ruleSavedCount > 0 ? $", 규칙으로 저장 {_ruleSavedCount}개" : "")
+            + (_ruleError != null ? $", 규칙 저장 실패 — {_ruleError}" : "");
         if (totalNew > 0) ReloadList(true);
     }
 
@@ -922,9 +942,27 @@ public sealed class MainForm : Form
             if (feed.LastError != null) _db.SetFeedError(feed.Id, null);
             return (result, 0);
         }
-        int added = _db.InsertArticles(feed.Id, result.Feed!.Items); // already stored items are ignored
+        var added = _db.InsertArticles(feed.Id, result.Feed!.Items); // already stored items are ignored
         _db.SetFeedFetched(feed.Id, result.ETag, result.LastModified);
-        return (result, added);
+
+        // Rule: save each new post of this blog as an html file. A failure here (bad folder,
+        // no permission) is reported in the status bar but does not fail the feed update.
+        if (added.Count > 0 && _db.GetRuleFolder(feed.Id) is { } folder)
+        {
+            try
+            {
+                foreach (var item in added)
+                {
+                    ArticleExporter.Save(folder, feed.Title, item);
+                    Interlocked.Increment(ref _ruleSavedCount);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                _ruleError = $"{feed.Title}: {ex.Message}";
+            }
+        }
+        return (result, added.Count);
     }
 
     private async Task SubscribeAsync()
@@ -938,13 +976,13 @@ public sealed class MainForm : Form
             var (url, result) = await Task.Run(() => FeedFetcher.DiscoverAsync(input, CancellationToken.None));
             if (_feeds.Any(f => string.Equals(f.XmlUrl, url, StringComparison.OrdinalIgnoreCase)))
             {
-                MessageBox.Show(this, "이미 구독 중인 피드입니다.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "이미 구독 중인 피드입니다.", _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 _status.Text = "";
                 return;
             }
             var parsed = result.Feed!;
             long id = _db.AddFeed(parsed.Title.Length > 0 ? parsed.Title : url, url, parsed.Link.Length > 0 ? parsed.Link : null, folderId);
-            int added = _db.InsertArticles(id, parsed.Items);
+            int added = _db.InsertArticles(id, parsed.Items).Count;
             _db.SetFeedFetched(id, result.ETag, result.LastModified);
             RebuildFeedTree(id);
             _status.Text = $"구독 추가됨 — 글 {added}개";
@@ -952,9 +990,105 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             _status.Text = "";
-            MessageBox.Show(this, "구독을 추가하지 못했습니다.\n\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "구독을 추가하지 못했습니다.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally { UseWaitCursor = false; }
+    }
+
+    // ================= self-update =================
+
+    private bool _checkingUpdate;
+    private int _ruleSavedCount;            // html files written by rules during the current update
+    private volatile string? _ruleError;    // last rule failure during the current update
+
+    /// <summary>Background check: only updates the title bar, never interrupts. Failures
+    /// (offline, rate limit, ...) are ignored until the next daily check.</summary>
+    private async Task CheckLatestVersionQuietlyAsync()
+    {
+        _nextVersionCheckUtc = DateTime.UtcNow + VersionCheckInterval;
+        try
+        {
+            var release = await Task.Run(() => Updater.GetLatestAsync(CancellationToken.None));
+            if (!IsDisposed) ShowLatestInTitle(release);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void ShowLatestInTitle(ReleaseInfo? release) =>
+        Text = release != null && release.Version > Updater.CurrentVersion
+            ? $"{_appTitle} — 새 버전 {release.Version} 있음 (도움말 > 최신 버전 업데이트)"
+            : _appTitle;
+
+    private async Task CheckForUpdateAsync()
+    {
+        if (_checkingUpdate) return;
+        _checkingUpdate = true;
+        try
+        {
+            _status.Text = "최신 버전 확인 중...";
+            ReleaseInfo? release;
+            try
+            {
+                release = await Task.Run(() => Updater.GetLatestAsync(CancellationToken.None));
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "";
+                MessageBox.Show(this, "최신 버전을 확인하지 못했습니다.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            _status.Text = "";
+
+            ShowLatestInTitle(release);
+            var current = Updater.CurrentVersion;
+            if (release == null)
+            {
+                MessageBox.Show(this, $"아직 게시된 릴리스가 없습니다.\n현재 버전: {current}", _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (release.Version <= current)
+            {
+                MessageBox.Show(this, $"최신 버전을 사용하고 있습니다.\n현재 버전: {current}\n최신 릴리스: {release.Version}", _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // Cannot replace the files in place (MSIX install, read-only folder, no zip asset):
+            // offer the release page instead.
+            string reason = "";
+            if (release.ZipUrl == null) reason = "이 릴리스에는 자동 설치용 zip 파일이 없습니다.";
+            if (reason.Length > 0 || !Updater.CanSelfUpdate(out reason))
+            {
+                if (MessageBox.Show(this, $"새 버전 {release.Version}이 있습니다. (현재 {current})\n\n{reason}\n\n릴리스 페이지를 열까요?",
+                        _appTitle, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK)
+                    OpenExternal(release.PageUrl);
+                return;
+            }
+
+            if (MessageBox.Show(this, $"새 버전 {release.Version}이 있습니다. (현재 {current})\n\n다운로드해 설치한 뒤 프로그램을 다시 시작할까요?",
+                    _appTitle, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+
+            try
+            {
+                var progress = new Progress<string>(text => { if (!IsDisposed) _status.Text = text; });
+                await Task.Run(() => Updater.DownloadAndApplyAsync(release, progress, CancellationToken.None));
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "";
+                MessageBox.Show(this, "업데이트하지 못했습니다. 기존 버전을 그대로 사용합니다.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            try { Updater.Restart(); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "새 버전을 설치했지만 다시 시작하지 못했습니다. 프로그램을 직접 다시 실행해 주세요.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            Close();
+        }
+        finally { _checkingUpdate = false; }
     }
 
     // ================= OPML =================
@@ -969,12 +1103,12 @@ public sealed class MainForm : Form
             var (added, skipped) = Opml.Import(dialog.FileName, _db);
             RebuildFeedTree();
             MessageBox.Show(this, $"피드 {added}개를 추가했습니다." + (skipped > 0 ? $"\n이미 구독 중인 {skipped}개는 건너뛰었습니다." : ""),
-                Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
             await UpdateFeedsAsync(_feeds.Where(f => !known.Contains(f.Id)).ToList());
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "OPML을 가져오지 못했습니다.\n\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "OPML을 가져오지 못했습니다.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -989,7 +1123,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "OPML을 내보내지 못했습니다.\n\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "OPML을 내보내지 못했습니다.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 }

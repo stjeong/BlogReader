@@ -1,0 +1,60 @@
+name: Release
+
+# Builds BlogReader-<version>-win-x64.zip and .msix.
+#   - push a tag "v<version>" (e.g. v1.0.11): builds and publishes a GitHub Release with both files
+#   - manual run (Actions tab > Release > Run workflow): builds only; files are kept as a run artifact
+#
+# Optional repository secrets for a signed MSIX (without them the MSIX is unsigned):
+#   MSIX_CERT_PFX_BASE64  base64 of a .pfx code-signing certificate
+#   MSIX_CERT_PASSWORD    its password
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # create the release and upload its assets
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build zip and msix
+        id: build
+        shell: pwsh
+        env:
+          MSIX_CERT_PFX_BASE64: ${{ secrets.MSIX_CERT_PFX_BASE64 }}
+          MSIX_CERT_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
+        run: ./packaging/build-package.ps1 -OutputDir artifacts
+
+      - name: Check that the tag matches the csproj version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          if ('${{ github.ref_name }}' -ne 'v${{ steps.build.outputs.version }}') {
+            throw "Tag ${{ github.ref_name }} does not match csproj version ${{ steps.build.outputs.version }}."
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlogReader-${{ steps.build.outputs.version }}
+          path: |
+            artifacts/*.zip
+            artifacts/*.msix
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem artifacts -File | Where-Object Extension -in '.zip', '.msix' | ForEach-Object FullName
+          gh release create '${{ github.ref_name }}' @files --title 'BlogReader ${{ steps.build.outputs.version }}' --generate-notes

@@ -42,6 +42,9 @@ public sealed class Database : IDisposable
                 content TEXT NOT NULL,
                 is_read INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(feed_id, guid));
+            CREATE TABLE IF NOT EXISTS rules(
+                feed_id INTEGER PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,
+                folder TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_articles_published ON articles(published);
             CREATE INDEX IF NOT EXISTS ix_articles_unread ON articles(is_read, feed_id);
             """);
@@ -166,8 +169,8 @@ public sealed class Database : IDisposable
 
     // ---- articles ----
 
-    /// <summary>Stores items not seen before (keyed by feed + guid). Returns how many were new.</summary>
-    public int InsertArticles(long feedId, IEnumerable<ParsedItem> items)
+    /// <summary>Stores items not seen before (keyed by feed + guid). Returns the new ones.</summary>
+    public List<ParsedItem> InsertArticles(long feedId, IEnumerable<ParsedItem> items)
     {
         lock (_lock)
         {
@@ -188,7 +191,7 @@ public sealed class Database : IDisposable
             cmd.Parameters.AddWithValue("$f", feedId);
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            int added = 0;
+            var added = new List<ParsedItem>();
             foreach (var it in items)
             {
                 pGuid.Value = it.Guid;
@@ -198,10 +201,57 @@ public sealed class Database : IDisposable
                 pCat.Value = it.Category;
                 pPub.Value = it.Published?.ToUnixTimeSeconds() ?? now;
                 pBody.Value = it.Content;
-                added += cmd.ExecuteNonQuery();
+                if (cmd.ExecuteNonQuery() > 0) added.Add(it);
             }
             tx.Commit();
             return added;
+        }
+    }
+
+    // ---- rules: save new posts of a feed as html files into a folder ----
+
+    public Dictionary<long, string> GetRules()
+    {
+        lock (_lock)
+        {
+            var map = new Dictionary<long, string>();
+            using var cmd = Cmd("SELECT feed_id, folder FROM rules");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) map[r.GetInt64(0)] = r.GetString(1);
+            return map;
+        }
+    }
+
+    public string? GetRuleFolder(long feedId)
+    {
+        lock (_lock)
+        {
+            using var cmd = Cmd("SELECT folder FROM rules WHERE feed_id=$id", ("$id", feedId));
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
+    public void ReplaceRules(IEnumerable<(long FeedId, string Folder)> rules)
+    {
+        lock (_lock)
+        {
+            using var tx = _conn.BeginTransaction();
+            using (var clear = _conn.CreateCommand())
+            {
+                clear.Transaction = tx;
+                clear.CommandText = "DELETE FROM rules";
+                clear.ExecuteNonQuery();
+            }
+            foreach (var (feedId, folder) in rules)
+            {
+                using var cmd = _conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT OR REPLACE INTO rules(feed_id, folder) VALUES($f, $d)";
+                cmd.Parameters.AddWithValue("$f", feedId);
+                cmd.Parameters.AddWithValue("$d", folder);
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
         }
     }
 
