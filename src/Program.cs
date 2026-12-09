@@ -1,0 +1,33 @@
+using System.Text;
+
+namespace BlogReader;
+
+internal static class Program
+{
+    /// <summary>Holds the SQLite database and the WebView2 profile: %LOCALAPPDATA%\BlogReader,
+    /// or the directory named by the BLOGREADER_DATA environment variable.</summary>
+    public static string DataDir { get; } =
+        Environment.GetEnvironmentVariable("BLOGREADER_DATA") is { Length: > 0 } custom
+            ? Path.GetFullPath(custom)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BlogReader");
+
+    /// <summary>The application icon (app.ico), with all its sizes.</summary>
+    public static Icon AppIcon { get; } = LoadIcon();
+
+    private static Icon LoadIcon()
+    {
+        using var stream = typeof(Program).Assembly.GetManifestResourceStream("app.ico")!;
+        return new Icon(stream);
+    }
+
+    [STAThread]
+    private static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); // euc-kr 등 레거시 인코딩 피드용
+        Directory.CreateDirectory(DataDir);
+
+        using var db = new Database(Path.Combine(DataDir, "blogreader.db"));
+        Application.Run(new MainForm(db));
+    }
+}
