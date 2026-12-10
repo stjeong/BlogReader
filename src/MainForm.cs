@@ -31,8 +31,11 @@ public sealed class MainForm : Form
     private readonly Label _fromLabel = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, ForeColor = Color.FromArgb(40, 60, 140), BackColor = SystemColors.Window };
     private readonly Label _titleLabel = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, BackColor = SystemColors.Window };
     private readonly ToolStripStatusLabel _status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly ToolStripTextBox _searchBox = new() { AutoSize = false, Width = 200 };
-    private readonly ToolStripButton _updateButton = new("모두 업데이트") { DisplayStyle = ToolStripItemDisplayStyle.Text };
+    private readonly Ribbon _ribbon = new("홈");
+    private readonly TextBox _searchBox = new() { Width = 200, PlaceholderText = "검색어 입력 후 Enter" };
+    private readonly RibbonButton _updateButton = new("모두 업데이트", RibbonIcons.Update);
+    private readonly RibbonButton _subscribeButton = new("구독 추가", RibbonIcons.Subscribe) { Enabled = false };
+    private readonly RibbonButton _openButton = new("브라우저에서 열기", RibbonIcons.Browser) { Enabled = false };
     private readonly System.Windows.Forms.Timer _selectTimer = new() { Interval = 80 };
 
     // Automatic full update. The timer only polls a deadline once a minute, so the schedule
@@ -112,26 +115,21 @@ public sealed class MainForm : Form
         help.DropDownItems.Add("BlogReader 정보(&A)...", null, (_, _) => AboutDialog.Show(this));
         menu.Items.Add(help);
 
-        // ---- toolbar ----
-        var tools = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden };
-        var subscribe = new ToolStripButton("구독 추가") { DisplayStyle = ToolStripItemDisplayStyle.Text };
-        subscribe.Click += async (_, _) => await SubscribeAsync();
+        // ---- ribbon ----
+        _subscribeButton.Click += async (_, _) => await SubscribeAsync();
         _updateButton.Click += async (_, _) => await UpdateFeedsAsync(_feeds);
-        var markRead = new ToolStripButton("모두 읽음") { DisplayStyle = ToolStripItemDisplayStyle.Text };
+        var markRead = new RibbonButton("모두 읽음", RibbonIcons.MarkRead);
         markRead.Click += (_, _) => MarkListRead();
-        var open = new ToolStripButton("브라우저에서 열기") { DisplayStyle = ToolStripItemDisplayStyle.Text };
-        open.Click += (_, _) => OpenSelectedInBrowser();
+        _openButton.Click += (_, _) => OpenSelectedInBrowser();
         _searchBox.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
             e.SuppressKeyPress = true;
             Search(_searchBox.Text.Trim());
         };
-        tools.Items.AddRange(new ToolStripItem[]
-        {
-            subscribe, _updateButton, new ToolStripSeparator(), markRead, open, new ToolStripSeparator(),
-            new ToolStripLabel("검색:"), _searchBox,
-        });
+        _ribbon.AddGroup("구독", _subscribeButton, _updateButton);
+        _ribbon.AddGroup("글", markRead, _openButton);
+        _ribbon.AddGroup("검색", _searchBox);
 
         var statusStrip = new StatusStrip();
         statusStrip.Items.Add(_status);
@@ -255,7 +253,7 @@ public sealed class MainForm : Form
         _rightSplit.SplitterMoved += (_, _) => { if (TrackSplit) _rightSplitDistance = ToLogical(_rightSplit.SplitterDistance); };
 
         Controls.Add(_mainSplit);
-        Controls.Add(tools);
+        Controls.Add(_ribbon);
         Controls.Add(menu);
         Controls.Add(statusStrip);
         MainMenuStrip = menu;
@@ -291,12 +289,22 @@ public sealed class MainForm : Form
             if (DateTime.UtcNow >= _nextAutoUpdateUtc) await UpdateFeedsAsync(_feeds);
         };
         _autoUpdateTimer.Start();
+        Application.Idle += OnApplicationIdle;
         _ = CheckLatestVersionQuietlyAsync();
         await UpdateFeedsAsync(_feeds); // 실행 시 등록된 블로그를 돌면서 새 글 수집
     }
 
+    /// <summary>Ribbon buttons follow the selection: "구독 추가" needs a folder selected in the feed tree
+    /// (the new feed goes under it), "브라우저에서 열기" needs an article selected in the list.</summary>
+    private void OnApplicationIdle(object? sender, EventArgs e)
+    {
+        _subscribeButton.Enabled = _feedTree.SelectedNode?.Tag is Folder;
+        _openButton.Enabled = _list.SelectedItems.Count > 0;
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        Application.Idle -= OnApplicationIdle;
         _cts?.Cancel();
         base.OnFormClosing(e);
     }
@@ -365,6 +373,7 @@ public sealed class MainForm : Form
             SetSplit(_rightSplit, _rightSplitDistance);
         }
         finally { _applyingDpi = false; }
+        _ribbon.Relayout(DeviceDpi);
     }
 
     /// <summary>Docked labels get an explicit height from their current font.</summary>
@@ -978,8 +987,9 @@ public sealed class MainForm : Form
 
     private async Task SubscribeAsync()
     {
-        if (Prompt.Show(this, "구독 추가", "블로그 또는 RSS/Atom 피드 주소:") is not { } input) return;
         long? folderId = SelectedFolderId();
+        string caption = _folders.FirstOrDefault(d => d.Id == folderId) is { } folder ? $"구독 추가 — {folder.Name}" : "구독 추가";
+        if (Prompt.Show(this, caption, "블로그 또는 RSS/Atom 피드 주소:") is not { } input) return;
         UseWaitCursor = true;
         _status.Text = "피드를 확인하는 중...";
         try
