@@ -92,7 +92,7 @@ public sealed class MainForm : Form
         feed.DropDownItems.Add(new ToolStripMenuItem("구독 추가(&S)...", null, async (_, _) => await SubscribeAsync()) { ShortcutKeys = Keys.Control | Keys.N });
         feed.DropDownItems.Add("새 폴더(&N)...", null, (_, _) => NewFolder());
         feed.DropDownItems.Add(new ToolStripSeparator());
-        feed.DropDownItems.Add(new ToolStripMenuItem("모두 업데이트(&U)", null, async (_, _) => await UpdateFeedsAsync(_feeds)) { ShortcutKeys = Keys.F5 });
+        feed.DropDownItems.Add(new ToolStripMenuItem("모두 업데이트(&U)", null, async (_, _) => await UpdateFeedsAsync(_feeds)) { ShortcutKeys = Keys.F9 });
         feed.DropDownItems.Add("선택 항목 업데이트", null, async (_, _) => await UpdateFeedsAsync(FeedsUnder(_feedTree.SelectedNode)));
         feed.DropDownItems.Add(new ToolStripSeparator());
         feed.DropDownItems.Add(new ToolStripMenuItem("목록을 모두 읽음으로 표시(&M)", null, (_, _) => MarkListRead()) { ShortcutKeys = Keys.Control | Keys.M });
