@@ -482,7 +482,9 @@ public static class AboutDialog
 
         using var largeIcon = new Icon(Program.AppIcon, 256, 256);
         using var iconImage = largeIcon.ToBitmap();
-        using var titleFont = new Font(form.Font.FontFamily, 14f, FontStyle.Bold);
+        // WinForms rescales only the inherited font on a DPI change, so the title font follows the form font.
+        const float TitleFontRatio = 14f / 9f;
+        var titleFont = new Font(form.Font.FontFamily, form.Font.SizeInPoints * TitleFontRatio, FontStyle.Bold);
         var picture = new PictureBox { Image = iconImage, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(64, 64), Margin = new Padding(0, 0, 16, 0) };
         var title = new Label { Text = $"BlogReader {version}", Font = titleFont, AutoSize = true, UseMnemonic = false, Margin = new Padding(3, 0, 3, 8) };
         var body = new Label
@@ -537,6 +539,18 @@ public static class AboutDialog
         form.Controls.Add(table);
         form.AcceptButton = close;
         form.CancelButton = close;
+        form.FontChanged += (_, _) =>
+        {
+            var old = titleFont;
+            titleFont = new Font(form.Font.FontFamily, form.Font.SizeInPoints * TitleFontRatio, FontStyle.Bold);
+            title.Font = titleFont;
+            old.Dispose();
+        };
+        // The window takes the size Windows suggests for the new DPI; fit it to the content again afterwards.
+        form.DpiChanged += (_, _) => form.BeginInvoke(() =>
+        {
+            if (!form.IsDisposed) form.ClientSize = table.GetPreferredSize(Size.Empty);
+        });
 
         form.AutoScaleDimensions = new SizeF(96F, 96F);
         form.AutoScaleMode = AutoScaleMode.Dpi;
@@ -544,6 +558,7 @@ public static class AboutDialog
         form.PerformLayout();
 
         form.ShowDialog(owner);
+        titleFont.Dispose();
     }
 }
 
