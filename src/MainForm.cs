@@ -66,6 +66,7 @@ public sealed class MainForm : Form
     private int _mainSplitDistance = 260, _leftSplitDistance = 200, _rightSplitDistance = 300;
     private bool _loaded, _applyingDpi, _inDpiChange, _populating, _updating, _readerOnly;
     private MenuStrip _menu = null!;
+    private Control? _focusBeforeReader;
     private StatusStrip _statusStrip = null!;
     private readonly ImageList _images = new() { ColorDepth = ColorDepth.Depth32Bit };
     private Font? _boldFont, _titleFont;
@@ -410,6 +411,8 @@ public sealed class MainForm : Form
         // Nothing to enlarge while the article pane is still empty; leaving the mode always works.
         if (!_readerOnly && _currentArticleId == null) return;
         _readerOnly = !_readerOnly;
+        // Remember where the keyboard was (looked up before the panels collapse and take focus away).
+        if (_readerOnly) _focusBeforeReader = _list.ContainsFocus ? _list : _feedTree.ContainsFocus ? _feedTree : _viewTree.ContainsFocus ? _viewTree : null;
         _applyingDpi = true; // the splitters keep their stored positions while panels are collapsed
         SuspendLayout();
         try
@@ -424,6 +427,10 @@ public sealed class MainForm : Form
             _applyingDpi = false;
         }
         if (!_readerOnly) ApplyDpi(); // restores the splitter positions from the logical sizes
+
+        // Expanded: the article view takes the keyboard (scrolling, find, copy). Restored: back to where it was.
+        Control target = _readerOnly ? _web : _focusBeforeReader ?? _list;
+        BeginInvoke(() => { if (!IsDisposed) target.Focus(); });
     }
 
     private void SetSplit(SplitContainer split, int logicalDistance)
