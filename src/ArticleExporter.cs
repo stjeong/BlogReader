@@ -41,7 +41,7 @@ public static class ArticleExporter
         return result.Length > 0 ? result : "blog";
     }
 
-    private static string BuildHtml(string blogName, ParsedItem item, DateTime published)
+    internal static string BuildHtml(string blogName, ParsedItem item, DateTime published)
     {
         static string E(string s) => WebUtility.HtmlEncode(s);
         string content = item.Content;
