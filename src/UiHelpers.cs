@@ -600,22 +600,5 @@ public static class FolderOpener
         }
     }
 
-    private static bool IsTinyExplorerInstalled()
-    {
-        foreach (var special in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms })
-        {
-            try
-            {
-                string dir = Environment.GetFolderPath(special);
-                if (dir.Length == 0 || !Directory.Exists(dir)) continue;
-                var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive };
-                if (Directory.EnumerateFiles(dir, "TinyExplorer*.lnk", options).Any()) return true;
-            }
-            catch
-            {
-                // An unreadable Start menu folder counts as "not installed".
-            }
-        }
-        return false;
-    }
+    private static bool IsTinyExplorerInstalled() => StartMenu.FindShortcut("TinyExplorer") != null;
 }

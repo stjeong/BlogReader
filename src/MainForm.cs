@@ -64,7 +64,9 @@ public sealed class MainForm : Form
     // so repeated monitor round trips cannot accumulate rounding drift.
     private readonly int[] _columnWidths = { 400, 120, 130, 115, 120 };
     private int _mainSplitDistance = 260, _leftSplitDistance = 200, _rightSplitDistance = 300;
-    private bool _loaded, _applyingDpi, _inDpiChange, _populating, _updating;
+    private bool _loaded, _applyingDpi, _inDpiChange, _populating, _updating, _readerOnly;
+    private MenuStrip _menu = null!;
+    private StatusStrip _statusStrip = null!;
     private readonly ImageList _images = new() { ColorDepth = ColorDepth.Depth32Bit };
     private Font? _boldFont, _titleFont;
     private string? _pendingHtml;
@@ -85,7 +87,7 @@ public sealed class MainForm : Form
         _list.SmallImageList = _images;
 
         // ---- menu ----
-        var menu = new MenuStrip();
+        var menu = _menu = new MenuStrip();
         var file = new ToolStripMenuItem("파일(&F)");
         file.DropDownItems.Add("OPML 가져오기(&I)...", null, (_, _) => ImportOpml());
         file.DropDownItems.Add("OPML 내보내기(&E)...", null, (_, _) => ExportOpml());
@@ -131,7 +133,12 @@ public sealed class MainForm : Form
         _ribbon.AddGroup("글", markRead, _openButton);
         _ribbon.AddGroup("검색", _searchBox);
 
-        var statusStrip = new StatusStrip();
+        var statusStrip = _statusStrip = new StatusStrip();
+        _web.KeyDown += (_, e) =>
+        {
+            // Keys pressed inside the article view do not reach ProcessCmdKey.
+            if (e.KeyData == Keys.F11) { e.Handled = true; ToggleReaderOnly(); }
+        };
         statusStrip.Items.Add(_status);
 
         // ---- views tree ----
@@ -227,6 +234,9 @@ public sealed class MainForm : Form
         _list.DoubleClick += (_, _) => OpenSelectedInBrowser();
         var listMenu = new ContextMenuStrip();
         listMenu.Items.Add("브라우저에서 열기", null, (_, _) => OpenSelectedInBrowser());
+        var noteItem = listMenu.Items.Add("uNote로 열기", null, (_, _) => OpenSelectedInNote());
+        // Offered only while uNote is on the Start menu.
+        listMenu.Opening += (_, _) => noteItem.Visible = NoteExporter.IsAvailable;
         listMenu.Items.Add("링크 복사", null, (_, _) =>
         {
             if (SelectedArticles().FirstOrDefault() is { Link.Length: > 0 } a) Clipboard.SetText(a.Link);
@@ -383,11 +393,44 @@ public sealed class MainForm : Form
         label.Height = TextRenderer.MeasureText("가Ag", label.Font).Height + label.Padding.Vertical;
     }
 
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.F11)
+        {
+            ToggleReaderOnly();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>F11: the article pane (bottom right) takes the whole window; F11 again restores the layout.
+    /// Does nothing while no article is shown.</summary>
+    private void ToggleReaderOnly()
+    {
+        // Nothing to enlarge while the article pane is still empty; leaving the mode always works.
+        if (!_readerOnly && _currentArticleId == null) return;
+        _readerOnly = !_readerOnly;
+        _applyingDpi = true; // the splitters keep their stored positions while panels are collapsed
+        SuspendLayout();
+        try
+        {
+            _menu.Visible = _ribbon.Visible = _statusStrip.Visible = !_readerOnly;
+            _mainSplit.Panel1Collapsed = _readerOnly;
+            _rightSplit.Panel1Collapsed = _readerOnly;
+        }
+        finally
+        {
+            ResumeLayout(true);
+            _applyingDpi = false;
+        }
+        if (!_readerOnly) ApplyDpi(); // restores the splitter positions from the logical sizes
+    }
+
     private void SetSplit(SplitContainer split, int logicalDistance)
     {
         int extent = split.Orientation == Orientation.Vertical ? split.Width : split.Height;
         int max = extent - split.Panel2MinSize - split.SplitterWidth;
-        if (max < split.Panel1MinSize) return; // too small to lay out (e.g. minimized)
+        if (split.Panel1Collapsed || max < split.Panel1MinSize) return; // collapsed (F11) or too small to lay out (e.g. minimized)
         split.SplitterDistance = Math.Clamp(ToDevice(logicalDistance), split.Panel1MinSize, max);
     }
 
@@ -873,6 +916,21 @@ public sealed class MainForm : Form
         if (!IsWebUrl(url, out var uri)) return;
         try { Process.Start(new ProcessStartInfo(uri!.AbsoluteUri) { UseShellExecute = true }); }
         catch (Exception ex) { _status.Text = "브라우저를 열지 못했습니다: " + ex.Message; }
+    }
+
+    /// <summary>Saves the selected post to a temporary file and passes the path to uNote.</summary>
+    private void OpenSelectedInNote()
+    {
+        if (SelectedArticles().FirstOrDefault() is not { } a) return;
+        try
+        {
+            string path = NoteExporter.Open(a, _db.GetContent(a.Id));
+            _status.Text = "uNote로 열었습니다: " + path;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "uNote로 열지 못했습니다.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void OpenSelectedInBrowser()
