@@ -241,6 +241,14 @@ public sealed class MainForm : Form
         {
             if (SelectedArticles().FirstOrDefault() is { Link.Length: > 0 } a) Clipboard.SetText(a.Link);
         });
+        listMenu.Items.Add("블로그로 이동", null, (_, _) =>
+        {
+            // Selects the post's blog in the feed tree, which then lists that blog's posts.
+            if (SelectedArticles().FirstOrDefault() is not { } a || !_feedNodes.TryGetValue(a.FeedId, out var node)) return;
+            _feedTree.SelectedNode = node;
+            node.EnsureVisible();
+            _feedTree.Focus();
+        });
         listMenu.Items.Add(new ToolStripSeparator());
         listMenu.Items.Add("읽음으로 표시", null, (_, _) => SetSelectedRead(true));
         listMenu.Items.Add("읽지 않음으로 표시", null, (_, _) => SetSelectedRead(false));
