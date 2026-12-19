@@ -28,7 +28,6 @@ internal static class Program
         Directory.CreateDirectory(DataDir);
         Updater.CleanupLeftovers();
 
-        DeskInfo.Register();
         try
         {
             using var db = new Database(Path.Combine(DataDir, "blogreader.db"));

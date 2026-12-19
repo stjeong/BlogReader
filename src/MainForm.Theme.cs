@@ -9,7 +9,8 @@ namespace BlogReader;
 /// <item>When the main window is created it broadcasts <c>"sysnet.DeskInfo.GetCurrentTheme"</c> with its
 /// HWND in wParam; DeskInfo answers with <c>"sysnet.DeskInfo.SetCurrentTheme"</c>.</item>
 /// <item><c>"sysnet.DeskInfo.SetCurrentTheme"</c> (wParam 1 = dark, 0 = light) switches the theme; DeskInfo
-/// also broadcasts it whenever the setting changes.</item>
+/// also broadcasts it whenever the setting changes. Its lParam is the DeskInfo window, which
+/// <see cref="DeskInfo"/> uses to register this process.</item>
 /// </list>
 /// The "설정 > 테마" menu picks Light, Dark or 기본; only 기본 follows DeskInfo. The choice is kept
 /// in the database's settings table.
@@ -92,6 +93,9 @@ public sealed partial class MainForm
         if (WM_USER_SET_CURRENT_THEME == 0 || (uint)m.Msg != WM_USER_SET_CURRENT_THEME) return false;
         _deskInfoDark = m.WParam != IntPtr.Zero;
         m.Result = 1;
+        // Registering sends a message back: after this one is handled, not inside it.
+        IntPtr deskInfoWindow = m.LParam;
+        BeginInvoke(() => DeskInfo.SetWindow(deskInfoWindow));
         UpdateTheme();
         return true;
     }
