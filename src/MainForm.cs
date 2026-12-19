@@ -7,7 +7,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace BlogReader;
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
     /// <summary>What the article list currently shows. Built by a factory so date ranges are
     /// re-evaluated on every reload.</summary>
@@ -28,8 +28,8 @@ public sealed class MainForm : Form
     private readonly Label _viewCaption = MakeCaption("보기");
     private readonly Label _feedCaption = MakeCaption("피드");
     private readonly Label _listCaption = MakeCaption("글 목록");
-    private readonly Label _fromLabel = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, ForeColor = Color.FromArgb(40, 60, 140), BackColor = SystemColors.Window };
-    private readonly Label _titleLabel = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, BackColor = SystemColors.Window };
+    private readonly Label _fromLabel = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+    private readonly Label _titleLabel = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
     private readonly ToolStripStatusLabel _status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Ribbon _ribbon = new("홈");
     private readonly TextBox _searchBox = new() { Width = 200, PlaceholderText = "검색어 입력 후 Enter" };
@@ -297,8 +297,7 @@ public sealed class MainForm : Form
     private static Label MakeCaption(string text) => new()
     {
         Text = text, Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
-        BackColor = Color.FromArgb(70, 100, 170), ForeColor = Color.White,
-    };
+    }; // colours: ApplyTheme
 
     private bool TrackSplit => _loaded && !_applyingDpi && !_inDpiChange && WindowState != FormWindowState.Minimized;
 
@@ -308,6 +307,7 @@ public sealed class MainForm : Form
     {
         base.OnLoad(e);
         ApplyDpi();
+        ApplyTheme();
         _loaded = true;
         RebuildFeedTree();
         _viewTree.SelectedNode = _unreadViewNode;
@@ -355,6 +355,7 @@ public sealed class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (HandleThemeMessage(ref m)) return;
         if (m.Msg == WM_DPICHANGED)
         {
             // WinForms resizes the window and rescales fonts while handling this message.
@@ -871,6 +872,7 @@ public sealed class MainForm : Form
             core.Settings.IsScriptEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
+            ApplyWebTheme();
             core.NavigationStarting += (_, e) =>
             {
                 if (e.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return;
@@ -940,6 +942,14 @@ public sealed class MainForm : Form
             blockquote { border-left: 3px solid #ccc; margin-left: 0; padding-left: 14px; color: #555; }
             a { color: #0b57d0; }
             .src { font-size: 13px; color: #666; border-bottom: 1px solid #e2e2e2; padding-bottom: 8px; }
+            :root { color-scheme: light dark; }
+            @media (prefers-color-scheme: dark) {
+              body { color: #e0e0e0; background: #202020; }
+              pre { background: #2d2d2d; }
+              blockquote { border-left-color: #555; color: #aaa; }
+              a { color: #8ab4f8; }
+              .src { color: #999; border-bottom-color: #444; }
+            }
             </style></head><body>
             """);
         if (hasLink)

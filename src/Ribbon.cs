@@ -44,8 +44,8 @@ public sealed class RibbonButton : Button
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
         if (Enabled && (_hover || _pressed))
         {
-            using var fill = new SolidBrush(_pressed ? Color.FromArgb(204, 228, 247) : Color.FromArgb(229, 241, 251));
-            using var border = new Pen(_pressed ? Color.FromArgb(0, 120, 215) : Color.FromArgb(160, 205, 245));
+            using var fill = new SolidBrush(_pressed ? Theme.ButtonPressed : Theme.ButtonHover);
+            using var border = new Pen(_pressed ? Theme.ButtonPressedBorder : Theme.ButtonHoverBorder);
             g.FillRectangle(fill, bounds);
             g.DrawRectangle(border, bounds);
         }
@@ -66,7 +66,7 @@ public sealed class RibbonButton : Button
 
         int textTop = _padTop + _iconSize + _iconTextGap;
         TextRenderer.DrawText(g, Text, Font, new Rectangle(0, textTop, Width, Height - textTop),
-            Enabled ? SystemColors.ControlText : SystemColors.GrayText,
+            Enabled ? Theme.ControlText : Theme.GrayText,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
     }
 
@@ -85,9 +85,6 @@ public sealed class Ribbon : Control
     private sealed record Item(Control Control, int LogicalWidth);
     private sealed record Group(string Caption, List<Item> Items) { public Rectangle CaptionBounds; public int SeparatorX; }
 
-    private static readonly Color Accent = Color.FromArgb(70, 100, 170);
-    private static readonly Color Line = Color.FromArgb(210, 213, 218);
-
     private readonly string _tabText;
     private readonly List<Group> _groups = new();
     private int _dpi = 96;
@@ -100,7 +97,7 @@ public sealed class Ribbon : Control
         _tabText = tabText;
         Dock = DockStyle.Top;
         TabStop = false;
-        BackColor = Color.FromArgb(245, 246, 247);
+        BackColor = Theme.RibbonBackground;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     }
 
@@ -179,20 +176,20 @@ public sealed class Ribbon : Control
         int S(int logical) => (int)Math.Round(logical * _dpi / 96.0);
 
         // tab header: the single tab, marked with an accent underline
-        TextRenderer.DrawText(g, _tabText, Font, _tabBounds, Accent,
+        TextRenderer.DrawText(g, _tabText, Font, _tabBounds, Theme.Accent,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-        using (var line = new Pen(Line))
+        using (var line = new Pen(Theme.Border))
         {
             g.DrawLine(line, 0, _headerBottom, Width, _headerBottom);
             foreach (var group in _groups)
                 g.DrawLine(line, group.SeparatorX, _contentTop + S(2), group.SeparatorX, Height - S(6));
             g.DrawLine(line, 0, Height - 1, Width, Height - 1);
         }
-        using (var accent = new SolidBrush(Accent))
+        using (var accent = new SolidBrush(Theme.Accent))
             g.FillRectangle(accent, _tabBounds.Left + S(6), _headerBottom - S(3) + 1, _tabBounds.Width - S(12), S(3));
 
         foreach (var group in _groups)
-            TextRenderer.DrawText(g, group.Caption, Font, group.CaptionBounds, SystemColors.GrayText,
+            TextRenderer.DrawText(g, group.Caption, Font, group.CaptionBounds, Theme.GrayText,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
     }
 }

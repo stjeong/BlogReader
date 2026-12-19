@@ -5,6 +5,54 @@ namespace BlogReader;
 public sealed class BufferedListView : ListView
 {
     public BufferedListView() => DoubleBuffered = true;
+
+    private const int WM_NOTIFY = 0x004E, NM_CUSTOMDRAW = -12;
+    private const int CDDS_PREPAINT = 0x1, CDDS_ITEMPREPAINT = 0x10001, CDRF_DODEFAULT = 0, CDRF_NOTIFYITEMDRAW = 0x20;
+    private const int LVM_GETHEADER = 0x101F;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NMHDR
+    {
+        public IntPtr hwndFrom;
+        public UIntPtr idFrom;
+        public int code;
+    }
+
+    // NMHDR is a nested struct so dwDrawStage lands after its 64-bit padding.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NMCUSTOMDRAW
+    {
+        public NMHDR hdr;
+        public int dwDrawStage;
+        public IntPtr hdc;
+    }
+
+    /// <summary>In the dark theme the column header is drawn dark, but its text stays black:
+    /// set the text colour while the header draws its items.</summary>
+    protected override void WndProc(ref Message m)
+    {
+        if (Theme.Dark && m.Msg == WM_NOTIFY)
+        {
+            var cd = System.Runtime.InteropServices.Marshal.PtrToStructure<NMCUSTOMDRAW>(m.LParam);
+            if (cd.hdr.code == NM_CUSTOMDRAW && cd.hdr.hwndFrom == SendMessage(Handle, LVM_GETHEADER, IntPtr.Zero, IntPtr.Zero))
+            {
+                if (cd.dwDrawStage == CDDS_PREPAINT) { m.Result = CDRF_NOTIFYITEMDRAW; return; }
+                if (cd.dwDrawStage == CDDS_ITEMPREPAINT)
+                {
+                    SetTextColor(cd.hdc, ColorTranslator.ToWin32(Theme.WindowText));
+                    m.Result = CDRF_DODEFAULT;
+                    return;
+                }
+            }
+        }
+        base.WndProc(ref m);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern int SetTextColor(IntPtr hdc, int color);
 }
 
 /// <summary>Icons are drawn in code so they can be regenerated crisply at any DPI.</summary>
