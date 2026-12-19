@@ -11,6 +11,8 @@ namespace BlogReader;
 /// <item><c>"sysnet.DeskInfo.SetCurrentTheme"</c> (wParam 1 = dark, 0 = light) switches the theme; DeskInfo
 /// also broadcasts it whenever the setting changes.</item>
 /// </list>
+/// The "설정 > 테마" menu picks Light, Dark or 기본; only 기본 follows DeskInfo. The choice is kept
+/// in the database's settings table.
 /// </summary>
 public sealed partial class MainForm
 {
@@ -19,25 +21,78 @@ public sealed partial class MainForm
 
     private static readonly IntPtr HWND_BROADCAST = new(0xFFFF);
 
+    private enum ThemeMode { Light, Dark, Default }
+
+    private const string ThemeSettingKey = "theme";
+    private ThemeMode _themeMode;
+    /// <summary>DeskInfo's setting from its last answer or broadcast; light until it answers.</summary>
+    private bool _deskInfoDark;
+    private readonly List<(ToolStripMenuItem Item, ThemeMode Mode)> _themeItems = new();
+
+    /// <summary>"테마" with the checkable Light / Dark / 기본 items. Reads the saved choice.</summary>
+    private ToolStripMenuItem BuildThemeMenu()
+    {
+        _themeMode = _db.GetSetting(ThemeSettingKey) switch
+        {
+            "light" => ThemeMode.Light,
+            "dark" => ThemeMode.Dark,
+            _ => ThemeMode.Default,
+        };
+        Theme.Dark = _themeMode == ThemeMode.Dark;
+
+        var menu = new ToolStripMenuItem("테마(&T)");
+        foreach (var (text, mode) in new[] { ("Light", ThemeMode.Light), ("Dark", ThemeMode.Dark), ("기본", ThemeMode.Default) })
+        {
+            var item = new ToolStripMenuItem(text) { Checked = mode == _themeMode };
+            item.Click += (_, _) => SetThemeMode(mode);
+            menu.DropDownItems.Add(item);
+            _themeItems.Add((item, mode));
+        }
+        menu.DropDownItems[^1].ToolTipText = "DeskInfo의 다크 테마 설정을 따릅니다.";
+        return menu;
+    }
+
+    private void SetThemeMode(ThemeMode mode)
+    {
+        _themeMode = mode;
+        foreach (var (item, m) in _themeItems) item.Checked = m == mode;
+        _db.SetSetting(ThemeSettingKey, mode switch { ThemeMode.Light => "light", ThemeMode.Dark => "dark", _ => "default" });
+        UpdateTheme();
+        // Ask again: DeskInfo may have started or changed since its last answer.
+        if (mode == ThemeMode.Default) RequestDeskInfoTheme();
+    }
+
+    /// <summary>Switches to the theme the mode (and for 기본, DeskInfo) calls for, if it differs.</summary>
+    private void UpdateTheme()
+    {
+        bool dark = _themeMode switch { ThemeMode.Light => false, ThemeMode.Dark => true, _ => _deskInfoDark };
+        if (dark == Theme.Dark) return;
+        Theme.Dark = dark;
+        if (_loaded) ApplyTheme(); // otherwise OnLoad applies it
+    }
+
+    private void RequestDeskInfoTheme()
+    {
+        // Posted, so a busy or hung window never blocks this one.
+        if (WM_USER_GET_CURRENT_THEME != 0 && IsHandleCreated) PostMessage(HWND_BROADCAST, WM_USER_GET_CURRENT_THEME, Handle, IntPtr.Zero);
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         Theme.ApplyTitleBar(this);
-        // Posted, so a busy or hung window never blocks the start.
-        if (WM_USER_GET_CURRENT_THEME != 0) PostMessage(HWND_BROADCAST, WM_USER_GET_CURRENT_THEME, Handle, IntPtr.Zero);
+        // Always asked, so switching to 기본 later shows DeskInfo's theme at once.
+        RequestDeskInfoTheme();
     }
 
-    /// <summary>Handles "SetCurrentTheme"; returns false for any other message.</summary>
+    /// <summary>Handles "SetCurrentTheme": remembers DeskInfo's setting, which only 기본 follows.
+    /// Returns false for any other message.</summary>
     private bool HandleThemeMessage(ref Message m)
     {
         if (WM_USER_SET_CURRENT_THEME == 0 || (uint)m.Msg != WM_USER_SET_CURRENT_THEME) return false;
-        bool dark = m.WParam != IntPtr.Zero;
+        _deskInfoDark = m.WParam != IntPtr.Zero;
         m.Result = 1;
-        if (dark != Theme.Dark)
-        {
-            Theme.Dark = dark;
-            if (_loaded) ApplyTheme(); // otherwise OnLoad applies it
-        }
+        UpdateTheme();
         return true;
     }
 

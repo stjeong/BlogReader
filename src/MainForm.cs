@@ -110,6 +110,7 @@ public sealed partial class MainForm : Form
         {
             if (SettingsDialog.Show(this, _db, _feeds)) _status.Text = "설정을 저장했습니다.";
         });
+        settings.DropDownItems.Add(BuildThemeMenu());
         menu.Items.Add(settings);
         var help = new ToolStripMenuItem("도움말(&H)");
         help.DropDownItems.Add("최신 버전 업데이트(&U)...", null, async (_, _) => await CheckForUpdateAsync());

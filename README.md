@@ -35,7 +35,7 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 - 리본의 검색 상자에 입력하고 Enter를 누르면 제목과 본문에서 찾습니다.
 - 글 목록의 우클릭 메뉴 **블로그로 이동**은 그 글이 속한 블로그를 왼쪽 피드 트리에서 선택합니다.
 - 시작 메뉴에 uNote가 등록돼 있으면 글 목록의 우클릭 메뉴에 **uNote로 열기**가 나옵니다. 글을 임시 폴더(`%TEMP%\BlogReader\uNote`)에 `.html` 파일로 저장하고 그 경로를 uNote에 넘깁니다.
-- DeskInfo의 **다크 테마** 설정을 따라 메인 창이 라이트 / 다크 테마로 바뀝니다. 실행할 때 DeskInfo에 현재 테마를 묻고(`sysnet.DeskInfo.GetCurrentTheme` 브로드캐스트), DeskInfo에서 설정을 바꾸면(`sysnet.DeskInfo.SetCurrentTheme`) 바로 전환합니다. DeskInfo가 없으면 라이트 테마입니다.
+- **설정 > 테마**에서 **Light** / **Dark** / **기본** 중에서 고릅니다(선택은 데이터 폴더의 DB에 저장). **기본**이면 DeskInfo의 **다크 테마** 설정을 따릅니다. 실행할 때 DeskInfo에 현재 테마를 묻고(`sysnet.DeskInfo.GetCurrentTheme` 브로드캐스트), DeskInfo에서 설정을 바꾸면(`sysnet.DeskInfo.SetCurrentTheme`) 바로 전환합니다. DeskInfo가 없으면 라이트 테마입니다.
 - 시작 메뉴에 DeskInfo가 등록돼 있으면 실행할 때 `DeskInfo.exe --add-program BlogReader [프로세스 ID]`를, 종료할 때 `DeskInfo.exe --del-program [프로세스 ID]`를 실행합니다.
 - `F11`을 누르면 글 본문 영역이 창 전체로 넓어지고, 다시 누르거나 `Esc`를 누르면 원래 배치로 돌아옵니다. 본문에 표시된 글이 없을 때는 동작하지 않습니다.
 - 열 머리글을 클릭하면 그 열로 정렬합니다.

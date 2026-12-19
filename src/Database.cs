@@ -45,6 +45,9 @@ public sealed class Database : IDisposable
             CREATE TABLE IF NOT EXISTS rules(
                 feed_id INTEGER PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,
                 folder TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS settings(
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_articles_published ON articles(published);
             CREATE INDEX IF NOT EXISTS ix_articles_unread ON articles(is_read, feed_id);
             """);
@@ -81,6 +84,20 @@ public sealed class Database : IDisposable
 
     private static string? Str(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
     private static long? Long(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
+
+    // ---- settings ----
+
+    public string? GetSetting(string key)
+    {
+        lock (_lock)
+        {
+            using var cmd = Cmd("SELECT value FROM settings WHERE key=$k", ("$k", key));
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
+    public void SetSetting(string key, string value) =>
+        Exec("INSERT INTO settings(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("$k", key), ("$v", value));
 
     // ---- folders ----
 
