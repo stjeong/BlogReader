@@ -28,7 +28,15 @@ internal static class Program
         Directory.CreateDirectory(DataDir);
         Updater.CleanupLeftovers();
 
-        using var db = new Database(Path.Combine(DataDir, "blogreader.db"));
-        Application.Run(new MainForm(db));
+        DeskInfo.Register();
+        try
+        {
+            using var db = new Database(Path.Combine(DataDir, "blogreader.db"));
+            Application.Run(new MainForm(db));
+        }
+        finally
+        {
+            DeskInfo.Unregister();
+        }
     }
 }

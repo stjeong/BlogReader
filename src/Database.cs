@@ -268,16 +268,7 @@ public sealed class Database : IDisposable
             SELECT a.id, a.feed_id, a.title, a.link, a.author, a.category, a.published, a.is_read, f.title
             FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE 1=1
             """);
-        var args = new List<(string, object?)>();
-        if (feedIds != null) sql.Append(" AND a.feed_id IN (").AppendJoin(',', feedIds).Append(')');
-        if (from != null) { sql.Append(" AND a.published >= $from"); args.Add(("$from", new DateTimeOffset(from.Value).ToUnixTimeSeconds())); }
-        if (to != null) { sql.Append(" AND a.published < $to"); args.Add(("$to", new DateTimeOffset(to.Value).ToUnixTimeSeconds())); }
-        if (unreadOnly) sql.Append(" AND a.is_read = 0");
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            sql.Append(" AND (a.title LIKE $q ESCAPE '\\' OR a.content LIKE $q ESCAPE '\\')");
-            args.Add(("$q", "%" + search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%"));
-        }
+        var args = AppendFilter(sql, feedIds, from, to, unreadOnly, search);
         sql.Append(" ORDER BY a.published DESC LIMIT ").Append(limit);
 
         lock (_lock)
@@ -304,6 +295,37 @@ public sealed class Database : IDisposable
         {
             using var cmd = Cmd("SELECT content FROM articles WHERE id=$id", ("$id", articleId));
             return cmd.ExecuteScalar() as string ?? "";
+        }
+    }
+
+    /// <summary>Appends the " AND ..." conditions that select articles (alias a) and returns their parameters.</summary>
+    private static List<(string, object?)> AppendFilter(StringBuilder sql, IReadOnlyCollection<long>? feedIds,
+        DateTime? from, DateTime? to, bool unreadOnly, string? search)
+    {
+        var args = new List<(string, object?)>();
+        if (feedIds != null) sql.Append(" AND a.feed_id IN (").AppendJoin(',', feedIds).Append(')');
+        if (from != null) { sql.Append(" AND a.published >= $from"); args.Add(("$from", new DateTimeOffset(from.Value).ToUnixTimeSeconds())); }
+        if (to != null) { sql.Append(" AND a.published < $to"); args.Add(("$to", new DateTimeOffset(to.Value).ToUnixTimeSeconds())); }
+        if (unreadOnly) sql.Append(" AND a.is_read = 0");
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            sql.Append(" AND (a.title LIKE $q ESCAPE '\\' OR a.content LIKE $q ESCAPE '\\')");
+            args.Add(("$q", "%" + search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%"));
+        }
+        return args;
+    }
+
+    /// <summary>Marks every article that <see cref="GetArticles"/> would select with the same
+    /// filter as read or unread, without its row limit.</summary>
+    public void SetRead(IReadOnlyCollection<long>? feedIds, DateTime? from, DateTime? to, bool unreadOnly, string? search, bool read)
+    {
+        if (feedIds is { Count: 0 }) return;
+        var sql = new StringBuilder($"UPDATE articles AS a SET is_read={(read ? 1 : 0)} WHERE a.is_read <> {(read ? 1 : 0)}");
+        var args = AppendFilter(sql, feedIds, from, to, unreadOnly, search);
+        lock (_lock)
+        {
+            using var cmd = Cmd(sql.ToString(), args.ToArray());
+            cmd.ExecuteNonQuery();
         }
     }
 

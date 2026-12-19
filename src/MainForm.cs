@@ -157,15 +157,24 @@ public sealed class MainForm : Form
             _feedTree.SelectedNode = null;
             ShowSource(() => ViewSource(key));
         };
+        _viewTree.MouseDown += (_, e) =>
+        {
+            // Right-clicking a node selects it, so the menu acts on the view that is shown.
+            if (e.Button == MouseButtons.Right && _viewTree.GetNodeAt(e.Location) is { } node) _viewTree.SelectedNode = node;
+        };
+        var viewMenu = new ContextMenuStrip();
+        viewMenu.Items.Add("읽음으로 표시", null, (_, _) => MarkNodeRead(_viewTree.SelectedNode, true));
+        viewMenu.Items.Add("읽지 않음으로 표시", null, (_, _) => MarkNodeRead(_viewTree.SelectedNode, false));
+        viewMenu.Opening += (_, e) => e.Cancel = _viewTree.SelectedNode == null;
+        _viewTree.ContextMenuStrip = viewMenu;
 
         // ---- feeds tree ----
         _feedTree.AfterSelect += (_, e) =>
         {
             if (e.Node == null) return;
             _viewTree.SelectedNode = null;
-            long[] ids = FeedsUnder(e.Node).Select(f => f.Id).ToArray();
-            string caption = e.Node.Tag is Feed f ? f.Title : ((Folder)e.Node.Tag!).Name;
-            ShowSource(() => new Source(caption, ids, null, null, false, null));
+            var node = e.Node;
+            ShowSource(() => FeedSource(node));
         };
         _feedTree.MouseDown += (_, e) =>
         {
@@ -185,7 +194,8 @@ public sealed class MainForm : Form
         };
         var feedMenu = new ContextMenuStrip();
         feedMenu.Items.Add("업데이트", null, async (_, _) => await UpdateFeedsAsync(_feedTree.SelectedNode == null ? _feeds : FeedsUnder(_feedTree.SelectedNode)));
-        feedMenu.Items.Add("모두 읽음으로 표시", null, (_, _) => MarkListRead());
+        var readItem = feedMenu.Items.Add("읽음으로 표시", null, (_, _) => MarkNodeRead(_feedTree.SelectedNode, true));
+        var unreadItem = feedMenu.Items.Add("읽지 않음으로 표시", null, (_, _) => MarkNodeRead(_feedTree.SelectedNode, false));
         var addSeparator = new ToolStripSeparator();
         feedMenu.Items.Add(addSeparator);
         var subscribeItem = feedMenu.Items.Add("구독 추가...", null, async (_, _) => await SubscribeAsync());
@@ -201,6 +211,7 @@ public sealed class MainForm : Form
         {
             // Blog (feed) items get "속성" instead of the folder-level "구독 추가" / "새 폴더".
             bool isFeed = _feedTree.SelectedNode?.Tag is Feed;
+            readItem.Enabled = unreadItem.Enabled = _feedTree.SelectedNode != null;
             addSeparator.Visible = subscribeItem.Visible = newFolderItem.Visible = !isFeed;
             propertiesSeparator.Visible = addRuleItem.Visible = propertiesItem.Visible = isFeed;
         };
@@ -697,6 +708,13 @@ public sealed class MainForm : Form
         };
     }
 
+    private Source FeedSource(TreeNode node)
+    {
+        long[] ids = FeedsUnder(node).Select(f => f.Id).ToArray();
+        string caption = node.Tag is Feed f ? f.Title : ((Folder)node.Tag!).Name;
+        return new Source(caption, ids, null, null, false, null);
+    }
+
     private void Search(string query)
     {
         if (query.Length == 0) return;
@@ -814,6 +832,19 @@ public sealed class MainForm : Form
             ((Article)item.Tag!).IsRead = read;
             StyleItem(item);
         }
+        RefreshUnread();
+    }
+
+    /// <summary>"읽음으로 표시" / "읽지 않음으로 표시" on a view or feed tree node: marks every post of
+    /// that node, also those past the list's row limit, and updates the list in place.</summary>
+    private void MarkNodeRead(TreeNode? node, bool read)
+    {
+        if (node == null) return;
+        var src = node.TreeView == _viewTree ? ViewSource((string)node.Tag!) : FeedSource(node);
+        _db.SetRead(src.FeedIds, src.From, src.To, src.UnreadOnly, src.Search, read);
+        // Right-clicking selected the node, so the list shows its posts.
+        foreach (var a in _articles) a.IsRead = read;
+        foreach (ListViewItem item in _list.Items) StyleItem(item);
         RefreshUnread();
     }
 
