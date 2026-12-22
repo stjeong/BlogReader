@@ -81,6 +81,7 @@ public sealed partial class MainForm
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        SingleInstance.Mark(Handle);
         Theme.ApplyTitleBar(this);
         // Always asked, so switching to 기본 later shows DeskInfo's theme at once.
         RequestDeskInfoTheme();

@@ -194,7 +194,7 @@ public static class Updater
         }
     }
 
-    /// <summary>Starts the (new) program; the caller then closes this instance.</summary>
+    /// <summary>Starts the (new) program; run through <see cref="ShutdownGuard"/> once this instance is done.</summary>
     public static void Restart()
     {
         string exe = Path.Combine(AppDir, Path.GetFileName(Environment.ProcessPath) ?? "BlogReader.exe");

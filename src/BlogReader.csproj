@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
-    <Version>1.0.35</Version>
+    <Version>1.0.37</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 

@@ -339,6 +339,13 @@ public sealed partial class MainForm : Form
         base.OnFormClosing(e);
     }
 
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        if (IsHandleCreated) SingleInstance.Unmark(Handle);
+        ShutdownGuard.Arm(); // destroying the window comes next, and that can hang
+        base.OnFormClosed(e);
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -1214,11 +1221,8 @@ public sealed partial class MainForm : Form
                 return;
             }
 
-            try { Updater.Restart(); }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, "새 버전을 설치했지만 다시 시작하지 못했습니다. 프로그램을 직접 다시 실행해 주세요.\n\n" + ex.Message, _appTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            // The new version starts after this instance is gone, so the two never share a WebView2.
+            ShutdownGuard.RestartOnExit(Updater.Restart);
             Close();
         }
         finally { _checkingUpdate = false; }

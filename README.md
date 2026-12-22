@@ -87,6 +87,8 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 
 환경 변수 `BLOGREADER_DATA`에 폴더 경로를 지정하면 그 폴더를 대신 사용합니다.
 
+BlogReader는 데이터 폴더마다 하나만 실행됩니다. 이미 실행 중일 때 다시 실행하면 실행 중인 창을 앞으로 가져오고 끝납니다.
+
 **도움말 > BlogReader 정보** 창의 데이터 폴더 링크를 누르면 그 폴더가 열립니다. 시작 메뉴에 TinyExplorer가 등록돼 있으면 `texp [경로]`로, 없으면 Windows 탐색기로 엽니다.
 
 ## 빌드와 실행
@@ -119,6 +121,7 @@ pwsh packaging/build-package.ps1
 | 파일 | 역할 |
 | --- | --- |
 | `src/Program.cs` | 진입점, 데이터 폴더, 응용 프로그램 아이콘 |
+| `src/SingleInstance.cs` | 중복 실행 방지, 실행 중인 창을 앞으로 가져오기 |
 | `src/MainForm.cs` | 메인 창: 트리, 글 목록, 본문, 업데이트, DPI 처리 |
 | `src/Ribbon.cs` | 리본(탭, 그룹, 큰 버튼)과 리본 아이콘 그리기 |
 | `src/NoteExporter.cs` | 시작 메뉴 바로 가기 찾기, uNote용 임시 html 파일 저장과 실행 |
