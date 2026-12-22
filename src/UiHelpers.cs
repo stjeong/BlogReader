@@ -6,6 +6,46 @@ public sealed class BufferedListView : ListView
 {
     public BufferedListView() => DoubleBuffered = true;
 
+    /// <summary>With groups shown, the native Up/Down keys stop on a group header, which selects
+    /// every item of that group. Move straight to the neighbouring item instead.</summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (ShowGroups && Groups.Count > 0 && e.KeyData is Keys.Up or Keys.Down && FocusedItem is { } current)
+        {
+            e.Handled = true;
+            if (NeighbourInDisplayOrder(current, e.KeyData == Keys.Down) is { } target)
+            {
+                SelectedItems.Clear();
+                target.Selected = true;
+                target.Focused = true;
+                target.EnsureVisible();
+            }
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
+    /// <summary>Items are shown group by group (in <see cref="ListView.Groups"/> order) and by index inside a group.</summary>
+    private ListViewItem? NeighbourInDisplayOrder(ListViewItem current, bool down)
+    {
+        ListViewItem? best = null;
+        foreach (ListViewItem item in Items) // nearest index in the same group
+        {
+            if (item.Group != current.Group || (down ? item.Index <= current.Index : item.Index >= current.Index)) continue;
+            if (best == null || (down ? item.Index < best.Index : item.Index > best.Index)) best = item;
+        }
+        if (best != null || current.Group == null) return best;
+
+        // otherwise the first (or last) item of the next non-empty group in that direction
+        for (int g = Groups.IndexOf(current.Group) + (down ? 1 : -1); g >= 0 && g < Groups.Count; g += down ? 1 : -1)
+        {
+            foreach (ListViewItem item in Groups[g].Items)
+                if (best == null || (down ? item.Index < best.Index : item.Index > best.Index)) best = item;
+            if (best != null) return best;
+        }
+        return null;
+    }
+
     private const int WM_NOTIFY = 0x004E, NM_CUSTOMDRAW = -12;
     private const int CDDS_PREPAINT = 0x1, CDDS_ITEMPREPAINT = 0x10001, CDRF_DODEFAULT = 0, CDRF_NOTIFYITEMDRAW = 0x20;
     private const int LVM_GETHEADER = 0x101F;
