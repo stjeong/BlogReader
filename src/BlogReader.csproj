@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
-    <Version>1.0.41</Version>
+    <Version>1.0.42</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -18,8 +18,19 @@
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
-    <PackageReference Include="TinyWebView" Version="1.0.7" />
+    <PackageReference Include="TinyWebView" Version="1.0.8" />
   </ItemGroup>
+
+  <!-- The TinyWebView package copies its viewer, TinyWebView.exe, next to the program. It goes into the
+       folder "viewer" instead: a viewer that finds the hostfxr.dll of a self-contained BlogReader in its
+       own folder looks for the .NET runtime only there and does not start. See MainForm (_view.ExePath). -->
+  <Target Name="MoveTinyWebViewToViewerFolder" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <None Condition="'%(Filename)%(Extension)' == 'TinyWebView.exe'">
+        <Link>viewer\TinyWebView.exe</Link>
+      </None>
+    </ItemGroup>
+  </Target>
 
   <!-- The WebView2 package always references its WPF control too; this is a WinForms-only app. -->
   <Target Name="RemoveWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">

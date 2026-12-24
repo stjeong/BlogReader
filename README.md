@@ -95,7 +95,7 @@ BlogReader는 데이터 폴더마다 하나만 실행됩니다. 이미 실행 �
 
 ## 빌드와 실행
 
-필요한 것: .NET 11 SDK. 본문 뷰어를 WebView2로 바꿔 쓸 때만 WebView2 런타임(Windows 11에는 기본 설치)이 필요합니다. 빌드하면 TinyWebView 패키지의 `TinyWebView.exe`가 `BlogReader.exe` 옆에 복사됩니다.
+필요한 것: .NET 11 SDK. 본문 뷰어를 WebView2로 바꿔 쓸 때만 WebView2 런타임(Windows 11에는 기본 설치)이 필요합니다. 빌드하면 TinyWebView 패키지의 `TinyWebView.exe`가 출력 폴더의 `viewer\` 아래에 복사됩니다. self-contained 배포본의 `hostfxr.dll`과 같은 폴더에 있으면 뷰어가 설치된 .NET 런타임을 찾지 못하기 때문에 폴더를 나눴습니다. 뷰어 실행에는 .NET 11 데스크톱 런타임이 필요합니다.
 
 ```powershell
 cd src

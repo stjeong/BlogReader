@@ -26,7 +26,12 @@ public sealed partial class MainForm : Form
     private readonly TreeView _feedTree = new() { Dock = DockStyle.Fill, HideSelection = false, BorderStyle = BorderStyle.None, AllowDrop = true, ShowNodeToolTips = true };
     private readonly BufferedListView _list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, BorderStyle = BorderStyle.None };
     // The article body: TinyWebView.exe inside _view, or WebView2 when the settings say so (created on demand).
-    private readonly TinyWebViewHost _view = new() { Dock = DockStyle.Fill };
+    // The viewer is in its own folder, away from the runtime files of a self-contained BlogReader (see the csproj).
+    private readonly TinyWebViewHost _view = new()
+    {
+        Dock = DockStyle.Fill,
+        ExePath = Path.Combine(AppContext.BaseDirectory, "viewer", "TinyWebView.exe"),
+    };
     private WebView2? _web;
     private bool _useWebView, _webReady;
     // Above the article when the viewer could not show all of it: what is missing, and a link to the browser.
