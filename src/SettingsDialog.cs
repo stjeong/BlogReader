@@ -30,6 +30,11 @@ public static class StartupRegistration
 
 public static class SettingsDialog
 {
+    /// <summary>Which control shows the article body: <see cref="ViewerBuiltIn"/> (default) or <see cref="ViewerWebView2"/>.</summary>
+    public const string ViewerSettingKey = "viewer";
+    public const string ViewerBuiltIn = "builtin";
+    public const string ViewerWebView2 = "webview2";
+
     /// <summary>Shows the settings window (tabs: 일반, 규칙). On OK the startup registration and
     /// the rules are saved; returns true when that happened.</summary>
     public static bool Show(IWin32Window owner, Database db, IReadOnlyList<Feed> feeds)
@@ -57,9 +62,25 @@ public static class SettingsDialog
             ForeColor = SystemColors.GrayText,
             Margin = new Padding(22, 0, 3, 3),
         };
+        bool webViewWasChosen = db.GetSetting(ViewerSettingKey) == ViewerWebView2;
+        var viewerCaption = new Label { Text = "본문 뷰어:", AutoSize = true, Margin = new Padding(3, 18, 3, 4) };
+        var viewer = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Margin = new Padding(3, 0, 3, 2) };
+        viewer.Items.Add("내장 뷰어 (TinyWebView)");
+        viewer.Items.Add("WebView2 (Microsoft Edge)");
+        viewer.SelectedIndex = webViewWasChosen ? 1 : 0;
+        var viewerHint = new Label
+        {
+            Text = "내장 뷰어는 가볍고 빠르지만 동영상, 임베드된 콘텐츠, SVG, 수식은 표시하지 않습니다.\n그런 글에는 브라우저에서 열라는 안내가 글 위에 나타납니다.",
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(3, 2, 3, 3),
+        };
         var generalLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12) };
         generalLayout.Controls.Add(runAtStartup);
         generalLayout.Controls.Add(runHint);
+        generalLayout.Controls.Add(viewerCaption);
+        generalLayout.Controls.Add(viewer);
+        generalLayout.Controls.Add(viewerHint);
         var generalPage = new TabPage("일반") { UseVisualStyleBackColor = true };
         generalPage.Controls.Add(generalLayout);
 
@@ -160,6 +181,7 @@ public static class SettingsDialog
         {
             MessageBox.Show(owner, "시작 프로그램 등록을 변경하지 못했습니다.\n\n" + ex.Message, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+        if ((viewer.SelectedIndex == 1) != webViewWasChosen) db.SetSetting(ViewerSettingKey, viewer.SelectedIndex == 1 ? ViewerWebView2 : ViewerBuiltIn);
         db.ReplaceRules(list.Items.Cast<ListViewItem>().Select(i => (((Feed)i.Tag!).Id, i.SubItems[1].Text)));
         return true;
     }

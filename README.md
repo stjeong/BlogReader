@@ -4,7 +4,7 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 
 - .NET 11 / WinForms, PerMonitorV2 DPI 지원
 - 글 저장: SQLite (`Microsoft.Data.Sqlite`)
-- 본문 표시: WebView2
+- 본문 표시: 브라우저 엔진 없이 HTML을 직접 그리는 뷰어 [TinyWebView](https://github.com/stjeong/TinyWebView)(NuGet 패키지, 별도 프로세스 `TinyWebView.exe`). 설정에서 WebView2로 바꿀 수 있습니다.
 
 ## 화면 구성
 
@@ -39,7 +39,9 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 - DeskInfo가 실행 중이면 BlogReader를 DeskInfo의 프로그램 목록에 등록하고, 종료할 때 해제합니다. DeskInfo가 테마 메시지(`sysnet.DeskInfo.SetCurrentTheme`)의 lParam으로 알려 준 창에 `WM_COPYDATA`(`CMD_ADD_PROGRAM` / `CMD_DEL_PROGRAM`)를 보냅니다.
 - `F11`을 누르면 글 본문 영역이 창 전체로 넓어지고, 다시 누르거나 `Esc`를 누르면 원래 배치로 돌아옵니다. 본문에 표시된 글이 없을 때는 동작하지 않습니다.
 - 열 머리글을 클릭하면 그 열로 정렬합니다.
-- 본문은 스크립트를 끈 상태로 표시하고, 본문 안의 링크는 기본 브라우저에서 엽니다.
+- 본문 안의 링크는 기본 브라우저에서 엽니다. 스크립트는 실행하지 않습니다.
+- 본문에 표시하지 못하는 내용(임베드된 콘텐츠, 동영상, 수식, SVG 등)이 있거나 본문이 비어 보이면, 글 제목 아래에 웹 브라우저에서 읽으라는 안내와 **브라우저에서 열기** 링크가 나옵니다.
+- 본문에서 쓰는 키: 방향키 / `PgUp` / `PgDn` / `Space` / `Home` / `End` 스크롤, 마우스로 선택 후 `Ctrl+C` 복사, `Ctrl+A` 모두 선택, `Ctrl+F` 찾기(`Enter` / `F3` 다음), `Ctrl` + `+` / `-` / `0` 확대·축소.
 
 ### 피드 정리
 
@@ -67,7 +69,7 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 
 **설정 > 설정...** 창에는 두 개의 탭이 있습니다.
 
-- **일반**: `Run at startup`을 체크하면 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`에 등록해 Windows 로그인 시 자동으로 실행합니다. 체크 상태는 레지스트리의 현재 등록 여부를 그대로 보여 줍니다.
+- **일반**: **본문 뷰어**에서 **내장 뷰어 (TinyWebView)**(기본)와 **WebView2 (Microsoft Edge)** 중에서 고릅니다. `Run at startup`을 체크하면 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`에 등록해 Windows 로그인 시 자동으로 실행합니다. 체크 상태는 레지스트리의 현재 등록 여부를 그대로 보여 줍니다.
 - **규칙**: 블로그별로 저장 폴더를 지정합니다. 그 블로그에 새 글이 올 때마다 글을 `블로그이름_날짜_시간.html`(예: `MyBlog_20261209_153000.html`, 글의 게시 시각 기준) 파일로 저장합니다. 규칙을 만든 뒤에 새로 받은 글부터 적용됩니다. 피드 트리에서 블로그를 우클릭해 **규칙 추가**로 바로 만들 수도 있습니다.
 
 ### 최신 버전 업데이트
@@ -83,17 +85,17 @@ RSS/Atom 블로그를 구독해 읽는 Windows 데스크톱 리더입니다. 한
 | 항목 | 경로 |
 | --- | --- |
 | 데이터베이스 | `%LOCALAPPDATA%\BlogReader\blogreader.db` |
-| WebView2 프로필 | `%LOCALAPPDATA%\BlogReader\WebView2` |
+| WebView2 프로필 (본문 뷰어를 WebView2로 했을 때만) | `%LOCALAPPDATA%\BlogReader\WebView2` |
 
 환경 변수 `BLOGREADER_DATA`에 폴더 경로를 지정하면 그 폴더를 대신 사용합니다.
 
 BlogReader는 데이터 폴더마다 하나만 실행됩니다. 이미 실행 중일 때 다시 실행하면 실행 중인 창을 앞으로 가져오고 끝납니다.
 
-**도움말 > BlogReader 정보** 창의 데이터 폴더 링크를 누르면 그 폴더가 열립니다. 시작 메뉴에 TinyExplorer가 등록돼 있으면 `texp [경로]`로, 없으면 Windows 탐색기로 엽니다.
+**도움말 > BlogReader 정보** 창에는 데이터 폴더와 실행 폴더(프로그램 파일이 있는 폴더)가 링크로 나오고, 누르면 그 폴더가 열립니다. 시작 메뉴에 TinyExplorer가 등록돼 있으면 `texp [경로]`로, 없으면 Windows 탐색기로 엽니다.
 
 ## 빌드와 실행
 
-필요한 것: .NET 11 SDK, WebView2 런타임(Windows 11에는 기본 설치).
+필요한 것: .NET 11 SDK. 본문 뷰어를 WebView2로 바꿔 쓸 때만 WebView2 런타임(Windows 11에는 기본 설치)이 필요합니다. 빌드하면 TinyWebView 패키지의 `TinyWebView.exe`가 `BlogReader.exe` 옆에 복사됩니다.
 
 ```powershell
 cd src

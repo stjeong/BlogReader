@@ -129,6 +129,9 @@ public sealed partial class MainForm
                 caption.ForeColor = Theme.CaptionText;
             }
             _fromLabel.BackColor = _titleLabel.BackColor = Theme.Window;
+            _hintPanel.BackColor = _hintLabel.BackColor = _hintLink.BackColor = Theme.HintBackground;
+            _hintLabel.ForeColor = Theme.WindowText;
+            _hintLink.LinkColor = _hintLink.ActiveLinkColor = _hintLink.VisitedLinkColor = Theme.ByLine;
             _fromLabel.ForeColor = Theme.ByLine;
             _titleLabel.ForeColor = Theme.WindowText;
 
@@ -150,12 +153,14 @@ public sealed partial class MainForm
         Invalidate(true);
     }
 
-    /// <summary>The article page has light and dark styles; the WebView picks one from the preferred
-    /// colour scheme, so a switch needs no reload.</summary>
+    /// <summary>The article viewer follows the theme. TinyWebView takes the colours; the WebView2 page has
+    /// light and dark styles and picks one from the preferred colour scheme. Neither needs a reload.</summary>
     private void ApplyWebTheme()
     {
+        _view.SetTheme(Theme.Dark, Theme.Window, Theme.WindowText);
+        if (_web == null) return;
         _web.DefaultBackgroundColor = Theme.Window;
-        if (_web.CoreWebView2 is { } core)
+        if (_webReady && _web.CoreWebView2 is { } core)
             core.Profile.PreferredColorScheme = Theme.Dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
     }
 

@@ -25,6 +25,7 @@ internal static class Theme
     public static Color Accent => Pick(Color.FromArgb(70, 100, 170), Color.FromArgb(110, 150, 230));
     public static Color CaptionBackground => Pick(Color.FromArgb(70, 100, 170), Color.FromArgb(48, 66, 110));
     public static Color CaptionText => Pick(Color.White, Color.FromArgb(235, 235, 235));
+    public static Color HintBackground => Pick(Color.FromArgb(255, 244, 206), Color.FromArgb(67, 53, 25));
     public static Color ByLine => Pick(Color.FromArgb(40, 60, 140), Color.FromArgb(140, 175, 240));
 
     public static Color RibbonBackground => Pick(Color.FromArgb(245, 246, 247), Color.FromArgb(43, 43, 43));

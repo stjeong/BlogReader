@@ -586,23 +586,30 @@ public static class AboutDialog
                    "• 실행할 때와 이후 6시간마다 등록된 블로그의 새 글을 가져옵니다.\n" +
                    "• 폴더로 구독을 정리하고 OPML로 가져오거나 내보낼 수 있습니다.",
         };
-        var folderCaption = new Label { Text = "데이터 폴더:", AutoSize = true, UseMnemonic = false, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 0, 0) };
-        var folderLink = new LinkLabel
+        // A grey caption followed by the path as a link that opens the folder.
+        FlowLayoutPanel FolderRow(string caption, string path)
         {
-            Text = Program.DataDir,
-            AutoSize = true,
-            MaximumSize = new Size(350, 0),
-            UseMnemonic = false,
-            Margin = new Padding(0, 0, 3, 0),
-        };
-        folderLink.LinkClicked += (_, _) =>
-        {
-            if (FolderOpener.Open(Program.DataDir) is { } error)
-                MessageBox.Show(form, "데이터 폴더를 열지 못했습니다.\n\n" + error, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        };
-        var folderRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
-        folderRow.Controls.Add(folderCaption);
-        folderRow.Controls.Add(folderLink);
+            var captionLabel = new Label { Text = caption + ":", AutoSize = true, UseMnemonic = false, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 0, 0) };
+            var link = new LinkLabel
+            {
+                Text = path,
+                AutoSize = true,
+                MaximumSize = new Size(350, 0),
+                UseMnemonic = false,
+                Margin = new Padding(0, 0, 3, 0),
+            };
+            link.LinkClicked += (_, _) =>
+            {
+                if (FolderOpener.Open(path) is { } error)
+                    MessageBox.Show(form, $"{caption}를 열지 못했습니다.\n\n" + error, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            };
+            var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+            row.Controls.Add(captionLabel);
+            row.Controls.Add(link);
+            return row;
+        }
+        var folderRow = FolderRow("데이터 폴더", Program.DataDir);
+        var exeFolderRow = FolderRow("실행 폴더", Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
         var details = new Label
         {
             AutoSize = true,
@@ -615,6 +622,7 @@ public static class AboutDialog
         text.Controls.Add(title);
         text.Controls.Add(body);
         text.Controls.Add(folderRow);
+        text.Controls.Add(exeFolderRow);
         text.Controls.Add(details);
 
         var close = new Button { Text = "닫기", DialogResult = DialogResult.Cancel, AutoSize = true };

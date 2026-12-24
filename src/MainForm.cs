@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using TinyWebViewClient;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -24,7 +25,16 @@ public sealed partial class MainForm : Form
     private readonly TreeView _viewTree = new() { Dock = DockStyle.Fill, HideSelection = false, BorderStyle = BorderStyle.None, ShowLines = true };
     private readonly TreeView _feedTree = new() { Dock = DockStyle.Fill, HideSelection = false, BorderStyle = BorderStyle.None, AllowDrop = true, ShowNodeToolTips = true };
     private readonly BufferedListView _list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, BorderStyle = BorderStyle.None };
-    private readonly WebView2 _web = new() { Dock = DockStyle.Fill };
+    // The article body: TinyWebView.exe inside _view, or WebView2 when the settings say so (created on demand).
+    private readonly TinyWebViewHost _view = new() { Dock = DockStyle.Fill };
+    private WebView2? _web;
+    private bool _useWebView, _webReady;
+    // Above the article when the viewer could not show all of it: what is missing, and a link to the browser.
+    private readonly Panel _hintPanel = new() { Dock = DockStyle.Top, Visible = false };
+    private readonly Label _hintLabel = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+    private readonly LinkLabel _hintLink = new() { Dock = DockStyle.Right, Text = "브라우저에서 열기", TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
+    private string _statusBeforeHover = "";
+    private bool _hovering;
     private readonly Label _viewCaption = MakeCaption("보기");
     private readonly Label _feedCaption = MakeCaption("피드");
     private readonly Label _listCaption = MakeCaption("글 목록");
@@ -108,7 +118,9 @@ public sealed partial class MainForm : Form
         var settings = new ToolStripMenuItem("설정(&S)");
         settings.DropDownItems.Add("설정(&O)...", null, (_, _) =>
         {
-            if (SettingsDialog.Show(this, _db, _feeds)) _status.Text = "설정을 저장했습니다.";
+            if (!SettingsDialog.Show(this, _db, _feeds)) return;
+            ApplyViewerSetting();
+            _status.Text = "설정을 저장했습니다.";
         });
         settings.DropDownItems.Add(BuildThemeMenu());
         menu.Items.Add(settings);
@@ -135,11 +147,13 @@ public sealed partial class MainForm : Form
         _ribbon.AddGroup("검색", _searchBox);
 
         var statusStrip = _statusStrip = new StatusStrip();
-        _web.KeyDown += (_, e) =>
-        {
-            // Keys pressed inside the article view do not reach ProcessCmdKey.
-            if (e.KeyData == Keys.F11 || (e.KeyData == Keys.Escape && _readerOnly)) { e.Handled = true; ToggleReaderOnly(); }
-        };
+        // Keys the viewer does not use itself come back to _view and reach ProcessCmdKey from there.
+        _view.LinkClicked += OpenExternal;
+        _view.StatusTextChanged += ShowHoverStatus;
+        _view.Reported += ShowViewerHint;
+        _hintLink.LinkClicked += (_, _) => OpenCurrentInBrowser();
+        _hintPanel.Controls.Add(_hintLabel);
+        _hintPanel.Controls.Add(_hintLink);
         statusStrip.Items.Add(_status);
 
         // ---- views tree ----
@@ -273,7 +287,8 @@ public sealed partial class MainForm : Form
         _leftSplit.Panel2.Controls.Add(_feedCaption);
         _rightSplit.Panel1.Controls.Add(_list);
         _rightSplit.Panel1.Controls.Add(_listCaption);
-        _rightSplit.Panel2.Controls.Add(_web);
+        _rightSplit.Panel2.Controls.Add(_view);
+        _rightSplit.Panel2.Controls.Add(_hintPanel);
         _rightSplit.Panel2.Controls.Add(_titleLabel);
         _rightSplit.Panel2.Controls.Add(_fromLabel);
         _mainSplit.Panel1.Controls.Add(_leftSplit);
@@ -312,7 +327,7 @@ public sealed partial class MainForm : Form
         _loaded = true;
         RebuildFeedTree();
         _viewTree.SelectedNode = _unreadViewNode;
-        _ = InitWebAsync();
+        ApplyViewerSetting();
         _autoUpdateTimer.Tick += async (_, _) =>
         {
             if (DateTime.UtcNow >= _nextVersionCheckUtc) _ = CheckLatestVersionQuietlyAsync();
@@ -343,6 +358,7 @@ public sealed partial class MainForm : Form
     {
         if (IsHandleCreated) SingleInstance.Unmark(Handle);
         ShutdownGuard.Arm(); // destroying the window comes next, and that can hang
+        _view.Stop();        // the viewer process ends before its parent window goes
         base.OnFormClosed(e);
     }
 
@@ -400,6 +416,9 @@ public sealed partial class MainForm : Form
             SizeLabel(_listCaption, 3, 3);
             SizeLabel(_fromLabel, 5, 1);
             SizeLabel(_titleLabel, 2, 6);
+            _hintLabel.Padding = new Padding(ToDevice(4), 0, 0, 0);
+            _hintPanel.Height = TextRenderer.MeasureText("가Ag", _hintLabel.Font).Height + ToDevice(8);
+            _hintLink.Width = TextRenderer.MeasureText(_hintLink.Text, _hintLink.Font).Width + ToDevice(24);
             foreach (ListViewItem item in _list.Items) StyleItem(item);
             RefreshUnread(force: true);
             oldBold?.Dispose();
@@ -454,7 +473,7 @@ public sealed partial class MainForm : Form
         if (!_readerOnly) ApplyDpi(); // restores the splitter positions from the logical sizes
 
         // Expanded: the article view takes the keyboard (scrolling, find, copy). Restored: always the article list.
-        Control target = _readerOnly ? _web : _list;
+        Control target = _readerOnly ? ArticleView : _list;
         BeginInvoke(() => { if (!IsDisposed) target.Focus(); });
     }
 
@@ -869,17 +888,47 @@ public sealed partial class MainForm : Form
 
     // ================= reading pane =================
 
+    /// <summary>The control that shows the article body.</summary>
+    private Control ArticleView => _useWebView && _web != null ? _web : _view;
+
+    /// <summary>Reads "설정 > 일반 > 본문 뷰어" and shows the chosen viewer.</summary>
+    private void ApplyViewerSetting()
+    {
+        bool useWebView = _db.GetSetting(SettingsDialog.ViewerSettingKey) == SettingsDialog.ViewerWebView2;
+        if (useWebView && _web == null)
+        {
+            _web = new WebView2 { Dock = DockStyle.Fill };
+            _web.KeyDown += (_, e) =>
+            {
+                // Keys pressed inside WebView2 do not reach ProcessCmdKey.
+                if (e.KeyData == Keys.F11 || (e.KeyData == Keys.Escape && _readerOnly)) { e.Handled = true; ToggleReaderOnly(); }
+            };
+            _rightSplit.Panel2.Controls.Add(_web);
+            _rightSplit.Panel2.Controls.SetChildIndex(_web, 0); // docked last: fills what the labels leave
+            _ = InitWebAsync();
+        }
+        _useWebView = useWebView;
+        if (_web != null) _web.Visible = useWebView;
+        _view.Visible = !useWebView;
+        if (useWebView) _hintPanel.Visible = false;
+        ApplyWebTheme();
+
+        // Show the current article in the viewer that is now visible.
+        if (_currentArticleId is { } id && _articles.FirstOrDefault(a => a.Id == id) is { } article) Navigate(article, _db.GetContent(id));
+    }
+
     private async Task InitWebAsync()
     {
         try
         {
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.DataDir, "WebView2"));
-            await _web.EnsureCoreWebView2Async(env);
+            await _web!.EnsureCoreWebView2Async(env);
             var core = _web.CoreWebView2;
             // Feed content is untrusted: no scripts, and it never navigates the pane itself.
             core.Settings.IsScriptEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
+            _webReady = true;
             ApplyWebTheme();
             core.NavigationStarting += (_, e) =>
             {
@@ -892,7 +941,7 @@ public sealed partial class MainForm : Form
                 e.Handled = true;
                 if (e.IsUserInitiated) OpenExternal(e.Uri);
             };
-            if (_pendingHtml != null) Navigate(_pendingHtml);
+            if (_pendingHtml != null) NavigateWeb(_pendingHtml);
         }
         catch (Exception ex)
         {
@@ -900,19 +949,82 @@ public sealed partial class MainForm : Form
         }
     }
 
-    private void Navigate(string html)
+    private void Navigate(Article a, string content)
     {
-        if (_web.CoreWebView2 == null)
+        if (_useWebView)
+        {
+            NavigateWeb(BuildHtml(a, content, fullPage: true));
+            return;
+        }
+        _hintPanel.Visible = false; // the viewer reports on the new document
+        _view.SetHtml(BuildHtml(a, content, fullPage: false), IsWebUrl(a.Link, out var uri) ? uri!.AbsoluteUri : null);
+        if (_view.StartError != null) _status.Text = "TinyWebView.exe를 실행하지 못했습니다: " + _view.StartError;
+    }
+
+    private void NavigateWeb(string html)
+    {
+        if (!_webReady)
         {
             _pendingHtml = html;
             return;
         }
         _pendingHtml = null;
-        try { _web.NavigateToString(html); }
+        try { _web!.NavigateToString(html); }
         catch (ArgumentException) // NavigateToString is limited to about 2 MB
         {
-            _web.NavigateToString("<p style='font-family:sans-serif'>본문이 너무 커서 표시할 수 없습니다. 브라우저에서 열어 주세요.</p>");
+            _web!.NavigateToString("<p style='font-family:sans-serif'>본문이 너무 커서 표시할 수 없습니다. 브라우저에서 열어 주세요.</p>");
         }
+    }
+
+    /// <summary>The viewer told what it could not show: says so above the article, with a link that
+    /// opens the post in the browser.</summary>
+    private void ShowViewerHint(IReadOnlyList<string> codes)
+    {
+        if (_useWebView || _currentArticleId == null || codes.Count == 0)
+        {
+            _hintPanel.Visible = false;
+            return;
+        }
+        var kinds = new List<string>();
+        void Add(string kind) { if (!kinds.Contains(kind)) kinds.Add(kind); }
+        foreach (string code in codes)
+        {
+            switch (code)
+            {
+                case "iframe" or "object": Add("임베드된 콘텐츠"); break;
+                case "video" or "audio": Add("동영상·오디오"); break;
+                case "svg" or "canvas": Add("SVG·캔버스 그림"); break;
+                case "math": Add("수식"); break;
+                case "form": Add("입력 양식"); break;
+                case "image": Add("불러오지 못한 그림"); break;
+            }
+        }
+        string text = codes.Contains("empty")
+            ? "이 글의 본문을 표시하지 못했습니다. 웹 브라우저에서 읽는 것이 좋습니다."
+            : kinds.Count == 0 ? "" : $"표시하지 못한 내용이 있습니다({string.Join(", ", kinds)}). 웹 브라우저에서 읽는 것이 좋습니다.";
+        _hintLabel.Text = text;
+        _hintPanel.Visible = text.Length > 0;
+    }
+
+    /// <summary>The address under the mouse in the viewer goes to the status bar, and what was there comes back afterwards.</summary>
+    private void ShowHoverStatus(string url)
+    {
+        if (url.Length > 0)
+        {
+            if (!_hovering) _statusBeforeHover = _status.Text ?? "";
+            _hovering = true;
+            _status.Text = url;
+        }
+        else if (_hovering)
+        {
+            _hovering = false;
+            _status.Text = _statusBeforeHover;
+        }
+    }
+
+    private void OpenCurrentInBrowser()
+    {
+        if (_currentArticleId is { } id && _articles.FirstOrDefault(a => a.Id == id) is { } article) OpenExternal(article.Link);
     }
 
     private void ShowArticle(ListViewItem item)
@@ -923,7 +1035,7 @@ public sealed partial class MainForm : Form
             _currentArticleId = a.Id;
             _fromLabel.Text = $"작성자: {a.Author}     블로그: {a.FeedTitle}     {a.Published:yyyy-MM-dd HH:mm}";
             _titleLabel.Text = a.Title;
-            Navigate(BuildHtml(a, _db.GetContent(a.Id)));
+            Navigate(a, _db.GetContent(a.Id));
         }
         if (!a.IsRead)
         {
@@ -934,12 +1046,22 @@ public sealed partial class MainForm : Form
         }
     }
 
-    private static string BuildHtml(Article a, string content)
+    /// <summary>The article as HTML. <paramref name="fullPage"/>: a whole page with its style sheet, for
+    /// WebView2. Otherwise only the body; TinyWebView has the reading styles built in.</summary>
+    private static string BuildHtml(Article a, string content, bool fullPage)
     {
         if (!content.Contains('<')) content = WebUtility.HtmlEncode(content).Replace("\n", "<br>");
-        var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
         bool hasLink = IsWebUrl(a.Link, out var uri);
-        if (hasLink) sb.Append("<base href=\"").Append(WebUtility.HtmlEncode(uri!.AbsoluteUri)).Append("\">");
+        string link = hasLink ? WebUtility.HtmlEncode(uri!.AbsoluteUri) : "";
+        if (!fullPage)
+        {
+            return hasLink
+                ? $"<div data-chrome style=\"font-size:13px;color:#666;border-bottom:1px solid #e2e2e2;padding-bottom:8px;margin-bottom:14px\">원문: <a href=\"{link}\">{link}</a></div>{content}"
+                : content;
+        }
+
+        var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
+        if (hasLink) sb.Append("<base href=\"").Append(link).Append("\">");
         sb.Append("""
             <style>
             body { font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; font-size: 15px; line-height: 1.65; margin: 14px 18px; color: #1b1b1b; overflow-wrap: break-word; }
@@ -960,11 +1082,7 @@ public sealed partial class MainForm : Form
             }
             </style></head><body>
             """);
-        if (hasLink)
-        {
-            string link = WebUtility.HtmlEncode(uri!.AbsoluteUri);
-            sb.Append("<div class=\"src\">원문: <a href=\"").Append(link).Append("\">").Append(link).Append("</a></div>");
-        }
+        if (hasLink) sb.Append("<div class=\"src\">원문: <a href=\"").Append(link).Append("\">").Append(link).Append("</a></div>");
         return sb.Append(content).Append("</body></html>").ToString();
     }
 
